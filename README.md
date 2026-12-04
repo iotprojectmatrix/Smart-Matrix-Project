@@ -9,7 +9,6 @@ A smart and interactive 64x64 LED matrix display for the desk. It is controlled 
 * uploaded images and GIFs, and custom text
 * reminders that pop up at a set time, a countdown timer and a stopwatch
 * a music visualizer that reacts to the music's volume
-* games played with a wireless joystick controller
 
 A real-time clock module keeps the time correct even without WiFi, and a light sensor adjusts the brightness to the room.
  
@@ -17,8 +16,10 @@ A real-time clock module keeps the time correct even without WiFi, and a light s
 * ESP32: source code for the esp side (firmware).
 * Documentation: wiring diagram + basic operating instructions
 * Unit Tests: tests for individual hardware components (input / output devices), see [Unit Tests/README.md](Unit%20Tests/README.md)
+* Unit Tests: tests for individual hardware components (input / output devices). Each test's pass criteria are in a comment at the top of its `.ino`.
 * flutter_app : dart code for our Flutter app.
 * Parameters: contains description of parameters and settings that can be modified IN YOUR CODE
+* Parameters (`ESP32/parameters.h`): pins and settings that can be modified IN YOUR CODE, used by the firmware and the unit tests
 
 ## ESP32 SDK version used in this project: 
 * esp32 by Espressif Systems (Arduino core) - version 3.3.12, board "ESP32 Dev Module"
@@ -49,7 +50,6 @@ git clone https://github.com/iotprojectmatrix/Smart-Matrix-Project.git
 ### 3. Run a sketch
 1. Every sketch is a folder with a `.ino` file of the same name (Arduino requires this).
    Open the `.ino` with File > Open, for example `Unit Tests/matrix_color_test/matrix_color_test.ino`.
-   the sketches read their pins and settings from `ESP32/parameters.h`.
 2. Tools > Board > esp32 > **ESP32 Dev Module**.
 3. Plug the ESP32 in with a micro-USB **data** cable and pick its port under Tools > Port.
    Not sure which port? Unplug the board: the port that disappears is the ESP32.
@@ -95,4 +95,6 @@ The ESP32 and the panel each get their own cable:
 | `Could not open COMx, the port doesn't exist` (but the port is there) | A Serial Monitor is still open in another Arduino window. Close it and upload again. |
 | Panel shows only red, or flickers | It is on laptop power. Use the 5 V charger. |
 | Picture repeated or rows in the wrong place | A row address pin is wrong in the sketch (E must be GPIO 18). Run the matrix unit test, see [Unit Tests/README.md](Unit%20Tests/README.md). |
+| Panel shows only red, or flickers | The panel power cable isn't connected, so the panel only gets a little power through the data wires. Plug both cables into the charger. |
+| Picture repeated or rows in the wrong place | A row address pin is wrong in the sketch (E must be GPIO 18). Run the matrix unit test (`Unit Tests/matrix_color_test`). |
 | Garbage on the panel although the wiring is right | In the sketch's `setup()`, try `cfg.driver = HUB75_I2S_CFG::FM6126A;` |
