@@ -1,0 +1,86 @@
+name: Close Issues
+
+on:
+  pull_request:
+    branches:
+      - develop
+    types:
+      - closed
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  close-issues:
+    # Run only when the PR was merged into develop (not just closed).
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Close issues linked to the PR
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+
+            // Issues to close: "Closes #12" style keywords in the PR title or description...
+            // Supports both "Closes #123" and Markdown links such as "Closes [#123](https://github.com/owner/repo/issues/123)".
+            const text = `${pr.title}\n${pr.body || ""}`.replace(/<!--[\s\S]*?-->/g, "");  // ignore hidden template comments
+            const closingKeyword = /\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b\s*:?[ \t]*(?:\[[ \t]*)?#(\d+)/gi;
+            const issueNumbers = new Set([...text.matchAll(closingKeyword)].map((match) => Number(match[1])));
+
+            // ...plus issues linked in the PR's "Development" box
+            try {
+              const linked = await github.graphql(
+                `query($owner: String!, $repo: String!, $pr: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $pr) {
+                      closingIssuesReferences(first: 50) { nodes { number repository { nameWithOwner } } }
+                    }
+                  }
+                }`,
+                { owner, repo, pr: pr.number }
+              );
+              for (const issue of linked.repository.pullRequest.closingIssuesReferences.nodes) {
+                if (issue.repository.nameWithOwner.toLowerCase() === `${owner}/${repo}`.toLowerCase()) {
+                  issueNumbers.add(issue.number);
+                }
+              }
+            } catch (error) {
+              core.warning(`Could not read the PR's linked issues: ${error.message}`);
+            }
+
+            if (issueNumbers.size === 0) {
+              core.info("No linked issues.");
+              return;
+            }
+
+            let failures = 0;
+            for (const issue_number of issueNumbers) {
+              try {
+                const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
+
+                // Avoid attempting to close a pull request referenced by number.
+                if (issue.pull_request) {
+                  core.info(`#${issue_number} is a pull request, not an issue; skipping.`);
+                  continue;
+                }
+
+                if (issue.state === "closed") {
+                  core.info(`#${issue_number} is already closed.`);
+                  continue;
+                }
+
+                await github.rest.issues.update({
+                  owner, repo, issue_number, state: "closed", state_reason: "completed"
+                });
+                core.info(`Closed issue #${issue_number}.`);
+              } catch (error) {
+                failures++;
+                core.warning(`#${issue_number}: ${error.message}`);
+              }
+            }
+
+            if (failures > 0) core.setFailed(`${failures} issue(s) could not be closed; see the warnings above.`);
