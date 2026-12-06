@@ -1,0 +1,14 @@
+Board package:        esp32 by Espressif Systems, Arduino core 3.3.12
+RAM for programs:     368 KB  (the chip has 520 KB; the rest holds code that runs from RAM)
+  used by the system: 45 KB  (Arduino core, its tasks, Serial)
+  free for your code: 323 KB  <- the baseline
+Biggest free piece:   107 KB  (no single allocation can be bigger)
+Copy into ESP32/memory_baseline.h:   #define BASELINE_ESP32_KB  323
+
+
+Board package:        esp32_bluepad32 (Bluetooth already took its share), Arduino core 2.0.17
+RAM for programs:     217 KB  (the chip has 520 KB; the rest holds code that runs from RAM)
+  used by the system: 51 KB  (Arduino core, its tasks, Serial)
+  free for your code: 165 KB  <- the baseline
+Biggest free piece:   107 KB  (no single allocation can be bigger)
+Copy into ESP32/memory_baseline.h:   #define BASELINE_BLUEPAD32_KB  165
