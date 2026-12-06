@@ -13,21 +13,23 @@ A smart and interactive 64x64 LED matrix display for the desk. It is controlled 
 A real-time clock module keeps the time correct even without WiFi, and a light sensor adjusts the brightness to the room.
  
 ## Folder description :
-* ESP32: source code for the esp side (firmware).
+* ESP32: source code for the esp side (firmware). `ESP32/controller_protocol.h` holds the messages shared with the WiFi controller.
+* Controller: firmware for our WiFi game controller (CS-NETA-WiFi board with an ESP32-C3).
 * Documentation: wiring diagram + basic operating instructions
-* Unit Tests: tests for individual hardware components (input / output devices), see [Unit Tests/README.md](Unit%20Tests/README.md)
 * Unit Tests: tests for individual hardware components (input / output devices). Each test's pass criteria are in a comment at the top of its `.ino`.
 * flutter_app : dart code for our Flutter app.
-* Parameters: contains description of parameters and settings that can be modified IN YOUR CODE
 * Parameters (`ESP32/parameters.h`): pins and settings that can be modified IN YOUR CODE, used by the firmware and the unit tests
 
 ## ESP32 SDK version used in this project: 
 * esp32 by Espressif Systems (Arduino core) - version 3.3.12, board "ESP32 Dev Module"
+* esp32_bluepad32 by Ricardo Quesada - version 4.1.0, board "ESP32 Dev Module" - only for the DS4 controller test (PS4 controller over Bluetooth)
+* The WiFi controller uses the same esp32 package, board "ESP32C3 Dev Module"
 
 ## Arduino/ESP32 libraries used in this project:
 * ESP32 HUB75 LED MATRIX PANEL DMA Display (by mrcodetastic) - version 3.1.3
 * Adafruit GFX Library - installed automatically with the library above
 * Adafruit BusIO - installed automatically with the library above
+* U8g2 (by oliver) and Adafruit NeoPixel - only for the WiFi controller firmware (its screen and LEDs)
 
 ## Getting started (after cloning the repo)
 
@@ -41,6 +43,11 @@ A real-time clock module keeps the time correct even without WiFi, and a light s
    When it asks about dependencies, choose **Install all** (this adds Adafruit GFX and Adafruit BusIO).
 4. **USB driver (only if needed)** - our ESP32 board talks to the computer through a CP2102 chip.
    If no COM port appears when you plug the board in, install the **CP210x Universal Windows Driver** from Silicon Labs.
+5. **Only for the DS4 controller test:** File > Preferences > "Additional boards manager URLs", add
+   `https://raw.githubusercontent.com/ricardoquesada/esp32-arduino-lib-builder/master/bluepad32_files/package_esp32_bluepad32_index.json`,
+   then in Boards Manager install **esp32_bluepad32**, version **4.1.0**. Pick its board under Tools > Board > **esp32_bluepad32** > ESP32 Dev Module.
+6. **Only for the WiFi controller firmware:** in Manage Libraries install **U8g2** (by oliver) and **Adafruit NeoPixel**.
+   Board: Tools > Board > esp32 > **ESP32C3 Dev Module**, and Tools > USB CDC On Boot > **Enabled** to see its messages.
 
 ### 2. Get the code
 ```
@@ -50,6 +57,7 @@ git clone https://github.com/iotprojectmatrix/Smart-Matrix-Project.git
 ### 3. Run a sketch
 1. Every sketch is a folder with a `.ino` file of the same name (Arduino requires this).
    Open the `.ino` with File > Open, for example `Unit Tests/matrix_color_test/matrix_color_test.ino`.
+   Open it inside the cloned repo: the sketches read their pins and settings from `ESP32/parameters.h`.
 2. Tools > Board > esp32 > **ESP32 Dev Module**.
 3. Plug the ESP32 in with a micro-USB **data** cable and pick its port under Tools > Port.
    Not sure which port? Unplug the board: the port that disappears is the ESP32.
@@ -93,8 +101,6 @@ The ESP32 and the panel each get their own cable:
 | No COM port appears | Install the CP210x driver. Try another USB cable: some only carry power. |
 | `Failed to connect to ESP32 ... The serial TX path seems to be down` | Disconnect anything wired to the board (take it off the breadboard), close every Serial Monitor, lower Tools > Upload Speed, and hold BOOT during `Connecting...`. |
 | `Could not open COMx, the port doesn't exist` (but the port is there) | A Serial Monitor is still open in another Arduino window. Close it and upload again. |
-| Panel shows only red, or flickers | It is on laptop power. Use the 5 V charger. |
-| Picture repeated or rows in the wrong place | A row address pin is wrong in the sketch (E must be GPIO 18). Run the matrix unit test, see [Unit Tests/README.md](Unit%20Tests/README.md). |
 | Panel shows only red, or flickers | The panel power cable isn't connected, so the panel only gets a little power through the data wires. Plug both cables into the charger. |
 | Picture repeated or rows in the wrong place | A row address pin is wrong in the sketch (E must be GPIO 18). Run the matrix unit test (`Unit Tests/matrix_color_test`). |
 | Garbage on the panel although the wiring is right | In the sketch's `setup()`, try `cfg.driver = HUB75_I2S_CFG::FM6126A;` |
