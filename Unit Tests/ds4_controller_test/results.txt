@@ -1,0 +1,13 @@
+===== CHECKLIST 39/39 =====
+Connection   [✓] connect  [✓] reconnect  (drops: 0, crashes: 0)
+Face         [✓] ✕  [✓] ○  [✓] □  [✓] △ 
+D-pad        [✓] ↑  [✓] ↓  [✓] ←  [✓] → 
+Shoulders    [✓] L1  [✓] R1  [✓] L2  [✓] R2 
+Left stick   [✓] ↑  [✓] ↗  [✓] →  [✓] ↘  [✓] ↓  [✓] ↙  [✓] ←  [✓] ↖  [✓] L3 
+Right stick  [✓] ↑  [✓] ↗  [✓] →  [✓] ↘  [✓] ↓  [✓] ↙  [✓] ←  [✓] ↖  [✓] R3 
+Buttons      [✓] PS  [✓] SHARE  [✓] OPTIONS 
+Touchpad     [✓] click  [✓] swipe 
+Outputs      [✓] light bar  [✓] rumble 
+Memory       Bluetooth + DS4 take about 163 KB (at most 163 KB) of the board's 323 KB: Bluetooth 158 KB + controller 5 KB
+===========================
+TEST COMPLETE: 39/39 passed.

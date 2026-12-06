@@ -5,6 +5,8 @@
 
   Prints a checklist in the Serial Monitor (115200) after every newly working item, and a "Now:" line
   with what the controller reads at that moment (joystick, tilt, keys) whenever it changes.
+  The Memory line shows how much RAM WiFi + ESP-NOW take on the display ESP32 (now, and at most),
+  out of the board's free memory in ESP32/memory_baseline.h.
   To keep a record, copy the last checklist and the TEST COMPLETE line into a .txt file.
 
   Reconnect test: press BOOT (it restarts the controller), or switch the controller off and on.
@@ -38,6 +40,7 @@
 #include <math.h>
 #include "../../ESP32/parameters.h"
 #include "../../ESP32/controller_protocol.h"
+#include "../../ESP32/memory_baseline.h"
 
 #define STICK_PUSH      400     // how far the joystick must be pushed (of 512) to count a direction
 #define TILT_G          0.5f    // tilt that counts, in g (0.5 g = about 30 degrees)
@@ -102,6 +105,7 @@ bool expectRestart = false;       // BOOT asked the controller to restart
 bool waitingReconnect = false;
 uint32_t lostTime = 0;
 uint8_t prevButtons = 0, presses = 0;
+uint32_t freeBeforeRadio = 0;    // free memory before WiFi and ESP-NOW started
 
 // Commands
 uint16_t pingId = 0;
@@ -175,6 +179,16 @@ void printLink() {
   Serial.printf(", signal %d dBm", statRssi);
 }
 
+// How much RAM WiFi + ESP-NOW take: now, and at most since they started
+void printMemory() {
+  uint32_t now = ESP.getFreeHeap(), lowest = ESP.getMinFreeHeap();
+  uint32_t used = freeBeforeRadio > now ? freeBeforeRadio - now : 0;
+  uint32_t most = freeBeforeRadio > lowest ? freeBeforeRadio - lowest : 0;
+  Serial.printf("Memory       WiFi + ESP-NOW take %u KB (at most %u KB)", (unsigned)(used / 1024), (unsigned)(most / 1024));
+  if (BASELINE_ESP32_KB > 0) Serial.printf(" of the board's %d KB", BASELINE_ESP32_KB);
+  Serial.println();
+}
+
 void printChecklist() {
   Serial.printf("\n===== CHECKLIST %d/%d =====\n", passedCount(), ITEM_COUNT);
   for (int g = 0; g < GROUP_COUNT; g++) {
@@ -189,7 +203,9 @@ void printChecklist() {
   }
   Serial.print("Link         ");
   printLink();
-  Serial.println("\n===========================");
+  Serial.println();
+  printMemory();
+  Serial.println("===========================");
 }
 
 void printSummary() {
@@ -519,6 +535,7 @@ void setup() {
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
   randomSeed(esp_random());
 
+  freeBeforeRadio = ESP.getFreeHeap();
   WiFi.mode(WIFI_STA);
   WiFi.setChannel(CONTROLLER_CHANNEL);
   while (!WiFi.STA.started()) delay(10);

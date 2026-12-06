@@ -42,7 +42,7 @@
 #define TILT_SWAP_XY     false   // true if tilting left / right shows up as ↑ / ↓
 #define INVERT_TILT_X    false   // true if tilting left and right come out swapped
 #define INVERT_TILT_Y    false   // true if tilting away and towards you come out swapped
-#define LED_BRIGHTNESS   40      // 0-255
+#define LED_BRIGHTNESS   10      // 0-255
 #define SEND_MS          20      // 50 messages a second
 #define LINK_TIMEOUT_MS  1000    // no command for this long = no display
 

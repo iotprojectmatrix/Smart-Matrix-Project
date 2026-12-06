@@ -4,6 +4,9 @@
 
   Prints a checklist in the Serial Monitor (115200) after every newly working item.
   To keep a record, copy the last checklist into a .txt file in this folder's results/ folder.
+  Memory: shows about how much RAM Bluetooth and the controller take, using the board's baselines
+  (copy them from ESP32/memory_baseline.h into the two BASELINE lines below). It's an estimate,
+  because the Bluepad32 board package differs a little from the normal one.
 
   Pairing (first time only): hold SHARE + PS until the light bar flashes quickly. After that, PS is enough.
   Reconnect test: disconnect with a short BOOT press, or turn the controller off (hold PS for 10 s),
@@ -41,6 +44,10 @@
 
 // Same as ESP32/parameters.h. The Bluepad32 board can't include files from outside the sketch's folder.
 #define BOOT_BUTTON    0
+
+// Same as ESP32/memory_baseline.h, for the same reason (0 = not measured yet)
+#define BASELINE_ESP32_KB  323
+#define BASELINE_BLUEPAD32_KB  165
 
 #define STICK_PUSH     400    // how far a stick must be pushed (of 512) to count a direction
 #define TRIGGER_FULL   1000   // L2 / R2 value (of 1020) that counts as pressed all the way
@@ -152,6 +159,21 @@ bool inputsDone() {
   return true;
 }
 
+// About how much RAM Bluetooth and the controller take, from the board's baselines
+void printMemory() {
+  if (BASELINE_ESP32_KB == 0) {
+    Serial.println("Memory       run Unit Tests/memory_baseline and fill in BASELINE_ESP32_KB at the top");
+    return;
+  }
+  int freeKb = ESP.getFreeHeap() / 1024, lowestKb = ESP.getMinFreeHeap() / 1024;
+  Serial.printf("Memory       Bluetooth + DS4 take about %d KB (at most %d KB) of the board's %d KB",
+                BASELINE_ESP32_KB - freeKb, BASELINE_ESP32_KB - lowestKb, BASELINE_ESP32_KB);
+  if (BASELINE_BLUEPAD32_KB > 0)
+    Serial.printf(": Bluetooth %d KB + controller %d KB", BASELINE_ESP32_KB - BASELINE_BLUEPAD32_KB,
+                  BASELINE_BLUEPAD32_KB - freeKb);
+  Serial.println();
+}
+
 void printChecklist() {
   Serial.printf("\n===== CHECKLIST %d/%d =====\n", passedCount(), ITEM_COUNT);
   for (int g = 0; g < GROUP_COUNT; g++) {
@@ -164,6 +186,7 @@ void printChecklist() {
     if (g == G_CONNECTION) Serial.printf(" (drops: %d, crashes: %d)", drops, crashes);
     Serial.println();
   }
+  printMemory();
   Serial.println("===========================");
 }
 

@@ -1,0 +1,10 @@
+===== CHECKLIST 20/20 =====
+Connection   [✓] connect  [✓] reconnect  (drops: 1)
+Keys         [✓] KEY1 yellow  [✓] KEY2 red  [✓] stick press 
+Joystick     [✓] ↑  [✓] ↗  [✓] →  [✓] ↘  [✓] ↓  [✓] ↙  [✓] ←  [✓] ↖ 
+Tilt         [✓] ←  [✓] →  [✓] ↑  [✓] ↓ 
+Outputs      [✓] LEDs  [✓] vibration  [✓] screen 
+Link         60 messages/s, lost 0.0%, round trip 16 ms, signal -59 dBm
+Memory       WiFi + ESP-NOW take 50 KB (at most 50 KB) of the board's 323 KB
+===========================
+TEST COMPLETE: 20/20 passed.
