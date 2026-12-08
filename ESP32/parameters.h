@@ -33,11 +33,16 @@
 #define PANEL_PINS {R1_PIN, G1_PIN, B1_PIN, R2_PIN, G2_PIN, B2_PIN, \
                     A_PIN, B_PIN, C_PIN, D_PIN, E_PIN, LAT_PIN, OE_PIN, CLK_PIN}
 
+// ---------------------------------------------------------------- DS3231 real-time clock (I2C)
+
+#define RTC_SDA_PIN   21
+#define RTC_SCL_PIN   22
+
 // ---------------------------------------------------------------- other parts
 
 #define BOOT_BUTTON   0       // the BOOT button on the ESP32 board, usable as a button in sketches
 
-// GPIOs still free for the planned parts (RTC, light sensor, knob, speaker...):
-//   2, 21, 22, 32, 33          input or output
+// GPIOs still free for the planned parts (light sensor, knob, speaker...):
+//   2, 32, 33                  input or output
 //   34, 35, 36, 39             input only, no internal pull-up
 // Don't use 0, 1 and 3 for parts: BOOT button and the USB serial port.
