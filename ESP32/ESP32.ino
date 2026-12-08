@@ -1,0 +1,164 @@
+/*
+  Smart Matrix Display: firmware for the display's ESP32.
+  Sets up the panel and WiFi once, then runs one feature at a time (the contract is in src/Feature.h).
+
+  BOOT button: switch to the next feature.
+  Serial Monitor (115200): type  set YYYY-MM-DD HH:MM:SS  to set the RTC clock (local time).
+  WiFi: copy SECRETS_template.h to SECRETS.h and fill in your WiFi name and password.
+*/
+
+#include <WiFi.h>
+#include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
+#include "parameters.h"
+#include "SECRETS.h"
+#include "src/Feature.h"
+#include "src/features/clock/ClockFeature.h"
+#include "src/features/clock/sources/RtcClock.h"
+#include "src/features/clock/themes/PlainTheme.h"
+#include "src/features/image/ImageFeature.h"
+#include "src/features/gif/GifFeature.h"
+#include "src/features/text/TextFeature.h"
+#include "src/features/reminder/ReminderFeature.h"
+#include "src/features/timer/TimerFeature.h"
+#include "src/features/stopwatch/StopwatchFeature.h"
+
+MatrixPanel_I2S_DMA *panel;   // THE panel: created once in setup(), shared by every feature
+
+// ---- clock: time sources and themes
+RtcClock rtcClock;
+// WifiClock wifiClock;       // internet time (your friend's part)
+PlainTheme plainTheme;        // placeholder until the real themes arrive
+
+// ---- every feature, in the order the BOOT button goes through them
+ClockFeature clockFeature(&rtcClock, &plainTheme);
+ImageFeature imageFeature;
+GifFeature gifFeature;
+TextFeature textFeature;
+ReminderFeature reminderFeature;
+TimerFeature timerFeature;
+StopwatchFeature stopwatchFeature;
+
+Feature *features[] = {&clockFeature, &imageFeature, &gifFeature, &textFeature,
+                       &reminderFeature, &timerFeature, &stopwatchFeature};
+const int FEATURE_COUNT = sizeof(features) / sizeof(features[0]);
+const int START_FEATURE = 0;   // the clock
+int current = -1;              // the running feature, -1 before the first one starts
+
+void startFeature(int index) {
+  if (current >= 0) features[current]->end();
+  current = index;
+  panel->clearScreen();
+  Serial.printf("Feature: %s\n", features[current]->name());
+  features[current]->begin(panel);
+}
+
+void setupPanel() {
+  HUB75_I2S_CFG::i2s_pins pins = PANEL_PINS;
+  HUB75_I2S_CFG cfg(PANEL_WIDTH, PANEL_HEIGHT, PANEL_CHAIN, pins);
+  cfg.clkphase = PANEL_CLKPHASE;
+  panel = new MatrixPanel_I2S_DMA(cfg);
+  if (!panel->begin()) {
+    Serial.println("The panel didn't start (not enough memory?)");
+    while (true) delay(1000);
+  }
+  panel->setBrightness8(BRIGHTNESS);
+}
+
+// Why the last connection attempt failed. Set by the WiFi task, printed by checkWiFi().
+volatile uint8_t wifiFailReason = 0;
+
+void onWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
+  wifiFailReason = info.wifi_sta_disconnected.reason;
+}
+
+// Starts connecting in the background: nothing waits for it. checkWiFi() reports how it goes.
+void setupWiFi() {
+  if (strlen(WIFI_SSID) == 0) {
+    Serial.println("WiFi: no name in SECRETS.h, running without WiFi");
+    return;
+  }
+  WiFi.onEvent(onWiFiEvent, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  Serial.printf("WiFi: connecting to %s...\n", WIFI_SSID);
+}
+
+void checkWiFi() {
+  if (strlen(WIFI_SSID) == 0) return;
+  static bool wasConnected = false;
+  static uint8_t shownReason = 0;
+  static uint32_t lastTry = 0;
+
+  bool connected = WiFi.status() == WL_CONNECTED;
+  if (connected && !wasConnected) {
+    Serial.printf("WiFi: connected to %s, IP %s, channel %d\n",
+                  WIFI_SSID, WiFi.localIP().toString().c_str(), WiFi.channel());
+    shownReason = 0;
+  }
+  wasConnected = connected;
+  if (connected) return;
+
+  uint8_t reason = wifiFailReason;
+  if (reason && reason != shownReason) {   // print each new reason once
+    shownReason = reason;
+    const char *hint = "";
+    if (reason == WIFI_REASON_NO_AP_FOUND) hint = ": network not found. Check the name, and that it's 2.4 GHz";
+    if (reason == WIFI_REASON_AUTH_FAIL || reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT ||
+        reason == WIFI_REASON_HANDSHAKE_TIMEOUT) hint = ": check the password";
+    Serial.printf("WiFi: not connected (%s)%s\n", WiFi.disconnectReasonName((wifi_err_reason_t)reason), hint);
+  }
+  if (millis() - lastTry >= 15000) {   // keep trying every 15 s, also when the ESP32 would give up
+    lastTry = millis();
+    WiFi.reconnect();
+  }
+}
+
+// Short press: next feature
+void checkBootButton() {
+  static bool wasDown = false;
+  static uint32_t lastChange = 0;
+  bool down = digitalRead(BOOT_BUTTON) == LOW;
+  if (down == wasDown || millis() - lastChange < 50) return;   // no change, or still bouncing
+  wasDown = down;
+  lastChange = millis();
+  if (down) startFeature((current + 1) % FEATURE_COUNT);
+}
+
+// "set YYYY-MM-DD HH:MM:SS" (local time) sets the RTC
+void checkSerial() {
+  if (!Serial.available()) return;
+  String line = Serial.readStringUntil('\n');
+  struct tm t = {};
+  if (sscanf(line.c_str(), "set %d-%d-%d %d:%d:%d",
+             &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) != 6) {
+    Serial.println("Commands:  set YYYY-MM-DD HH:MM:SS");
+    return;
+  }
+  t.tm_year -= 1900;   // struct tm counts years from 1900
+  t.tm_mon -= 1;       // and months from 0
+  t.tm_isdst = -1;     // let the time zone work out summer time
+  Serial.println(rtcClock.setTime(t) ? "RTC: time set" : "RTC: not found");
+}
+
+void setup() {
+  Serial.begin(115200);
+  Serial.setTimeout(100);
+  pinMode(BOOT_BUTTON, INPUT_PULLUP);
+
+  setupPanel();
+  setenv("TZ", TIME_ZONE, 1);   // local time for every clock source
+  tzset();
+  setupWiFi();
+  struct tm now;
+  if (!rtcClock.begin()) Serial.println("RTC: not found (check its wiring)");
+  else if (!rtcClock.getTime(now)) Serial.println("RTC: no time yet. Type  set YYYY-MM-DD HH:MM:SS  to set it.");
+
+  startFeature(START_FEATURE);
+}
+
+void loop() {
+  checkBootButton();
+  checkSerial();
+  checkWiFi();
+  features[current]->update();
+}

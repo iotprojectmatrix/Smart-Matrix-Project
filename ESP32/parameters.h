@@ -38,6 +38,9 @@
 #define RTC_SDA_PIN   21
 #define RTC_SCL_PIN   22
 
+// Local time zone as a POSIX TZ string (Israel, with summer time). Every clock source uses it.
+#define TIME_ZONE "IST-2IDT,M3.4.4/26,M10.5.0"
+
 // ---------------------------------------------------------------- other parts
 
 #define BOOT_BUTTON   0       // the BOOT button on the ESP32 board, usable as a button in sketches
