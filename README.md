@@ -30,6 +30,7 @@ A real-time clock module keeps the time correct even without WiFi, and a light s
 * Adafruit GFX Library - installed automatically with the library above
 * Adafruit BusIO - installed automatically with the library above
 * U8g2 (by oliver) and Adafruit NeoPixel - only for the WiFi controller firmware (its screen and LEDs)
+* RTClib (by Adafruit) - for the DS3231 real-time clock
 
 ## Getting started (after cloning the repo)
 
@@ -48,6 +49,7 @@ A real-time clock module keeps the time correct even without WiFi, and a light s
    then in Boards Manager install **esp32_bluepad32**, version **4.1.0**. Pick its board under Tools > Board > **esp32_bluepad32** > ESP32 Dev Module.
 6. **Only for the WiFi controller firmware:** in Manage Libraries install **U8g2** (by oliver) and **Adafruit NeoPixel**.
    Board: Tools > Board > esp32 > **ESP32C3 Dev Module**, and Tools > USB CDC On Boot > **Enabled** to see its messages.
+7. **For the real-time clock:** in Manage Libraries install **RTClib** (by Adafruit).
 
 ### 2. Get the code
 ```
