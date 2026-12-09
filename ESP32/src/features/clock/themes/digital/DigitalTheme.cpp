@@ -62,7 +62,7 @@ void DigitalTheme::drawSecondsBar(MatrixPanel_I2S_DMA *panel, int second) {
     // but i wish it happens so we use the min ^_^ 
     int filled = min((second + 1) * full / 60, full);
     panel->fillRect(0, BAR_Y, filled, 2, color);
-    panel->fillRect(filled, BAR_Y, full - filled, 2, dimmed(color, 20));
+    if (filled < full) panel->fillRect(filled, BAR_Y, full - filled, 2, dimmed(color, 20));
 }
 
 
