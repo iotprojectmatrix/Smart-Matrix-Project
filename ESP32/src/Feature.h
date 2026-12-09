@@ -17,6 +17,8 @@ public:
 protected:
   // Writes a short text (up to 10 characters) in the middle of the panel
   void showText(MatrixPanel_I2S_DMA *panel, const char *text) {
+    panel->setFont(nullptr);
+    panel->setTextSize(1);
     int x = (panel->width() - 6 * (int)strlen(text)) / 2;   // characters are 6x8 pixels
     int y = (panel->height() - 8) / 2;
     panel->setTextColor(panel->color565(255, 255, 255));
