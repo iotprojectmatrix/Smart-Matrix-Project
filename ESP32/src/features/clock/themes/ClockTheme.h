@@ -11,5 +11,7 @@ public:
   // Called over and over with the current time: redraw what changed and return quickly.
   // A still theme redraws when the second changes; an animated one uses millis() for its frames.
   virtual void update(MatrixPanel_I2S_DMA *panel, const struct tm &now) = 0;
+  // When them stops (another feature or theme) undo things like custom font
+  virtual void end(MatrixPanel_I2S_DMA *panel) {}
   virtual ~ClockTheme() {}
 };

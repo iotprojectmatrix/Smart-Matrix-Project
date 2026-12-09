@@ -15,6 +15,7 @@
 #include "src/features/clock/ClockFeature.h"
 #include "src/features/clock/sources/RtcClock.h"
 #include "src/features/clock/themes/PlainTheme.h"
+#include "src/features/clock/themes/mario/MarioTheme.h"
 #include "src/features/image/ImageFeature.h"
 #include "src/features/gif/GifFeature.h"
 #include "src/features/text/TextFeature.h"
