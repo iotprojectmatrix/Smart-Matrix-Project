@@ -1,8 +1,6 @@
-// Mario clock theme, adapted from Clockwise's Mario clockface (github.com/jnthas/cw-cf-0x01 by jnthas).
-// The hour and the minute are written on two "?" blocks. When the minute changes, Mario jumps,
-// hits the blocks with his head, and they show the new time.
-// From 20:00 to 06:00 the same sprites are drawn through a night colour filter, with a moon and stars.
-// The switch fades over about 2 seconds.
+// The hour, minute are writtien in the classic "?" blocks
+// When time changes mario jumps and the time is updated
+// when night time sprites are drawn through a night colour filter, with a moon and stars.
 #pragma once
 #include "../ClockTheme.h"
 
