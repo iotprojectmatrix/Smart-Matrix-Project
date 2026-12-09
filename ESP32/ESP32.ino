@@ -16,6 +16,7 @@
 #include "src/features/clock/sources/RtcClock.h"
 #include "src/features/clock/themes/PlainTheme.h"
 #include "src/features/clock/themes/mario/MarioTheme.h"
+#include "src/features/clock/themes/digital/DigitalTheme.h"
 #include "src/features/image/ImageFeature.h"
 #include "src/features/gif/GifFeature.h"
 #include "src/features/text/TextFeature.h"
@@ -28,10 +29,11 @@ MatrixPanel_I2S_DMA *panel;   // THE panel: created once in setup(), shared by e
 // ---- clock: time sources and themes
 RtcClock rtcClock;
 // WifiClock wifiClock;       // internet time (your friend's part)
-PlainTheme plainTheme;        // placeholder until the real themes arrive
-
+MarioTheme marioTheme;
+DigitalTheme digitalTheme;
 // ---- every feature, in the order the BOOT button goes through them
-ClockFeature clockFeature(&rtcClock, &plainTheme);
+ClockFeature marioClock(&rtcClock, &marioTheme);
+ClockFeature digitalClock(&rtcClock, &digitalTheme);
 ImageFeature imageFeature;
 GifFeature gifFeature;
 TextFeature textFeature;
@@ -39,7 +41,7 @@ ReminderFeature reminderFeature;
 TimerFeature timerFeature;
 StopwatchFeature stopwatchFeature;
 
-Feature *features[] = {&clockFeature, &imageFeature, &gifFeature, &textFeature,
+Feature *features[] = {&marioClock, &digitalClock, &imageFeature, &gifFeature, &textFeature,
                        &reminderFeature, &timerFeature, &stopwatchFeature};
 const int FEATURE_COUNT = sizeof(features) / sizeof(features[0]);
 const int START_FEATURE = 0;   // the clock
