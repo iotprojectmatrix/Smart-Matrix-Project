@@ -11,7 +11,7 @@ public:
   const char *name() override { return "clock"; }
   void begin(MatrixPanel_I2S_DMA *panel) override;
   void update() override;
-  void end() override { panel = nullptr; }
+  void end() override { if (panel) theme->end(panel); panel = nullptr; }
 
   void setSource(ClockSource *newSource);
   void setTheme(ClockTheme *newTheme);
