@@ -17,7 +17,7 @@
 #include "src/features/clock/themes/PlainTheme.h"
 #include "src/features/clock/themes/mario/MarioTheme.h"
 #include "src/features/clock/themes/digital/DigitalTheme.h"
-#include "src/features/clock/themes/digital/SpaceTheme.h"
+#include "src/features/clock/themes/space/SpaceTheme.h"
 #include "src/features/image/ImageFeature.h"
 #include "src/features/gif/GifFeature.h"
 #include "src/features/text/TextFeature.h"
@@ -36,7 +36,7 @@ SpaceTheme spaceTheme;
 // ---- every feature, in the order the BOOT button goes through them
 ClockFeature marioClock(&rtcClock, &marioTheme);
 ClockFeature digitalClock(&rtcClock, &digitalTheme);
-ClockFeature digitalClock(&rtcClock, &spaceTheme);
+ClockFeature spaceClock(&rtcClock, &spaceTheme);
 ImageFeature imageFeature;
 GifFeature gifFeature;
 TextFeature textFeature;
@@ -44,7 +44,7 @@ ReminderFeature reminderFeature;
 TimerFeature timerFeature;
 StopwatchFeature stopwatchFeature;
 
-Feature *features[] = {&marioClock, &digitalClock, &digitalClock, &imageFeature, &gifFeature, &textFeature,
+Feature *features[] = {&marioClock, &digitalClock, &spaceClock, &imageFeature, &gifFeature, &textFeature,
                        &reminderFeature, &timerFeature, &stopwatchFeature};
 const int FEATURE_COUNT = sizeof(features) / sizeof(features[0]);
 const int START_FEATURE = 0;   // the clock
