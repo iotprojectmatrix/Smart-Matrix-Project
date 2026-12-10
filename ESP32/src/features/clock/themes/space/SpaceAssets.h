@@ -10,7 +10,7 @@ const int NIGHT_TO_HOUR = 6;
 const int FADE_STEPS = 16;
 const int FADE_STEP_MS = 62;
 const int FRAME_MS = 40;
-const int TWINKLE_STEP_MS = 110
+const int TWINKLE_STEP_MS = 110;
 
 
 const uint16_t DAY_TOP = rgb(28, 44, 110);
