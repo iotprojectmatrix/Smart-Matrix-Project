@@ -1,0 +1,32 @@
+// Don't use % in this page except for %MODES% and %THEMES%: the server fills those in.
+#pragma once
+#include <Arduino.h>
+
+const char WEB_PAGE[] PROGMEM = R"html(<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Smart Matrix</title>
+</head>
+<body>
+<h1>Smart Matrix</h1>
+
+<h2>Modes</h2>
+<form action="/feature">
+%MODES%
+</form>
+
+<h2>Clock theme</h2>
+<form action="/theme">
+%THEMES%
+</form>
+
+<h2>Stopwatch</h2>
+<form action="/stopwatch">
+<button name="do" value="toggle">Start / pause</button>
+<button name="do" value="reset">Reset</button>
+</form>
+</body>
+</html>
+)html";

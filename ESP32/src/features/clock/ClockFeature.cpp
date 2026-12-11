@@ -25,6 +25,8 @@ void ClockFeature::setSource(ClockSource *newSource) {
 }
 
 void ClockFeature::setTheme(ClockTheme *newTheme) {
+  if (newTheme == theme) return;
+  if (panel) theme->end(panel); // free old theme
   theme = newTheme;
   if (!panel) return;   // the clock isn't running: begin() starts the theme later
   panel->clearScreen();

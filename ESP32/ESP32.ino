@@ -24,6 +24,7 @@
 #include "src/features/reminder/ReminderFeature.h"
 #include "src/features/timer/TimerFeature.h"
 #include "src/features/stopwatch/StopwatchFeature.h"
+#include "src/web/WebControl.h"
 
 MatrixPanel_I2S_DMA *panel;   // THE panel: created once in setup(), shared by every feature
 
@@ -33,10 +34,13 @@ RtcClock rtcClock;
 MarioTheme marioTheme;
 DigitalTheme digitalTheme;
 SpaceTheme spaceTheme;
+ClockTheme *themes[] = {&marioTheme, &digitalTheme, &spaceTheme};
+const char *themeLabels[] = {"Mario", "Digital", "Space"};
+const int THEME_COUNT = sizeof(themes) / sizeof(themes[0]);
+int currentTheme = 0;
+
 // ---- every feature, in the order the BOOT button goes through them
-ClockFeature marioClock(&rtcClock, &marioTheme);
-ClockFeature digitalClock(&rtcClock, &digitalTheme);
-ClockFeature spaceClock(&rtcClock, &spaceTheme);
+ClockFeature clockFeature(&rtcClock, themes[0]);
 ImageFeature imageFeature;
 GifFeature gifFeature;
 TextFeature textFeature;
@@ -44,8 +48,10 @@ ReminderFeature reminderFeature;
 TimerFeature timerFeature;
 StopwatchFeature stopwatchFeature;
 
-Feature *features[] = {&marioClock, &digitalClock, &spaceClock, &imageFeature, &gifFeature, &textFeature,
+Feature *features[] = {&clockFeature, &imageFeature, &gifFeature, &textFeature,
                        &reminderFeature, &timerFeature, &stopwatchFeature};
+const char *featureLabels[] = {"Clock", "Image", "GIF", "Text",
+                               "Reminder", "Timer", "Stopwatch"};
 const int FEATURE_COUNT = sizeof(features) / sizeof(features[0]);
 const int START_FEATURE = 0;   // the clock
 int current = -1;              // the running feature, -1 before the first one starts
@@ -130,6 +136,34 @@ void checkBootButton() {
   if (down) startFeature((current + 1) % FEATURE_COUNT);
 }
 
+// Does what the web page asked for, between two frames
+void checkWeb() {
+  webUpdate();
+  int index = webTakeFeature();
+  if (index >= 0) startFeature(index);
+
+  int theme = webTakeTheme();
+  if (theme >= 0) {
+    currentTheme = theme;
+    clockFeature.setTheme(themes[theme]);
+    Serial.printf("Clock theme: %s\n", themeLabels[theme]);
+    if (features[current] != &clockFeature) {
+      for (int i = 0; i < FEATURE_COUNT; i++)
+        if (features[i] == &clockFeature) startFeature(i);
+    }
+  }
+
+  WebStopwatch todo = webTakeStopwatch();
+  if (todo == WEB_STOPWATCH_NONE) return;
+  if (features[current] != &stopwatchFeature) {   // opening it starts it, so no toggle after
+    for (int i = 0; i < FEATURE_COUNT; i++)
+      if (features[i] == &stopwatchFeature) startFeature(i);
+    if (todo == WEB_STOPWATCH_TOGGLE) return;
+  }
+  if (todo == WEB_STOPWATCH_TOGGLE) stopwatchFeature.startStop();
+  if (todo == WEB_STOPWATCH_RESET) stopwatchFeature.reset();
+}
+
 // "set YYYY-MM-DD HH:MM:SS" (local time) sets the RTC
 void checkSerial() {
   if (!Serial.available()) return;
@@ -160,11 +194,13 @@ void setup() {
   else if (!rtcClock.getTime(now)) Serial.println("RTC: no time yet. Type  set YYYY-MM-DD HH:MM:SS  to set it.");
 
   startFeature(START_FEATURE);
+  webBegin(featureLabels, FEATURE_COUNT, &current, themeLabels, THEME_COUNT, &currentTheme);
 }
 
 void loop() {
   checkBootButton();
   checkSerial();
   checkWiFi();
+  checkWeb();
   features[current]->update();
 }
