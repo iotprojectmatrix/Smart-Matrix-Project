@@ -1,4 +1,4 @@
-// Don't use % in this page except for %MODES% and %THEMES%: the server fills those in.
+// Don't use % in this page except for %MODES%, %THEMES% and %ZONES%: the server fills those in.
 #pragma once
 #include <Arduino.h>
 
@@ -26,6 +26,11 @@ const char WEB_PAGE[] PROGMEM = R"html(<!DOCTYPE html>
 <button name="do" value="night-off">Night preview off</button>
 <button name="do" value="jump">Mario jump</button>
 <button name="do" value="comet">Send comet</button>
+</form>
+
+<h2>Time zone</h2>
+<form action="/timezone">
+%ZONES%
 </form>
 
 <h2>Stopwatch</h2>

@@ -11,6 +11,7 @@ public:
   bool begin() override;
   bool getTime(struct tm &now) override;   // false if the module is missing or lost the time
   bool setTime(const struct tm &now) override;
+  bool setUtc(time_t utc);
 
 private:
   RTC_DS3231 rtc;

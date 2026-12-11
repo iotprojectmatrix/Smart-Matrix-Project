@@ -6,23 +6,23 @@
 #include "WebControl.h"
 #include "WebPage.h"
 
-#define WEB_NAME "smartmatrix"   // the page is at http://smartmatrix.local
+#define WEB_NAME "smartmatrix"
 
 static AsyncWebServer server(80);
 struct ButtonList {
   const char *const *labels = nullptr;
   int count = 0;
-  const int *current = nullptr;   // the one showing now, marked on the page
+  const int *current = nullptr;
 };
-static ButtonList features, themes;
+static ButtonList features, themes, zones;
 
-// Requests from the page, waiting for loop(). std::atomic: written by the server task, read by loop()
+// Written by the server task, read by loop()
 static std::atomic<int> pendingFeature(-1);
 static std::atomic<int> pendingTheme(-1);
+static std::atomic<int> pendingZone(-1);
 static std::atomic<int> pendingStopwatch(WEB_STOPWATCH_NONE);
 static std::atomic<int> pendingClock(WEB_CLOCK_NONE);
 
-// One button per entry, the one showing now marked
 static String buttons(const ButtonList &list) {
   String html;
   for (int i = 0; i < list.count; i++) {
@@ -33,14 +33,13 @@ static String buttons(const ButtonList &list) {
   return html;
 }
 
-// Fills the %...% placeholders in the page
 static String fillPage(const String &name) {
   if (name == "MODES") return buttons(features);
   if (name == "THEMES") return buttons(themes);
+  if (name == "ZONES") return buttons(zones);
   return String();
 }
 
-// Reads ?i=N into pending if it's a valid index, then goes back to the page
 static void takeIndex(AsyncWebServerRequest *request, int count, std::atomic<int> &pending) {
   if (request->hasParam("i")) {
     int i = request->getParam("i")->value().toInt();
@@ -58,15 +57,16 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->send(200, "text/html", WEB_PAGE, fillPage);
   });
 
-  // /feature?i=2 : switch to features[2].   /theme?i=1 : clock with themes[1]
   server.on("/feature", HTTP_GET, [](AsyncWebServerRequest *request) {
     takeIndex(request, features.count, pendingFeature);
   });
   server.on("/theme", HTTP_GET, [](AsyncWebServerRequest *request) {
     takeIndex(request, themes.count, pendingTheme);
   });
+  server.on("/timezone", HTTP_GET, [](AsyncWebServerRequest *request) {
+    takeIndex(request, zones.count, pendingZone);
+  });
 
-  // /stopwatch?do=toggle or /stopwatch?do=reset
   server.on("/stopwatch", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (request->hasParam("do")) {
       String what = request->getParam("do")->value();
@@ -76,7 +76,6 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
-  // /clock?do=night-on, night-off, jump or comet
   server.on("/clock", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (request->hasParam("do")) {
       String what = request->getParam("do")->value();
@@ -93,6 +92,10 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
   Serial.println("Web: server started on port 80");
 }
 
+void webAddTimeZones(const char *const *labels, int count, const int *current) {
+  zones = {labels, count, current};
+}
+
 void webUpdate() {
   static bool started = false;
   if (started || WiFi.status() != WL_CONNECTED) return;
@@ -107,6 +110,10 @@ void webUpdate() {
 
 int webTakeFeature() {
   return pendingFeature.exchange(-1);
+}
+
+int webTakeTimeZone() {
+  return pendingZone.exchange(-1);
 }
 
 int webTakeTheme() {
