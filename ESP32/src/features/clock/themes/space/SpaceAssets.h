@@ -13,9 +13,9 @@ const int FRAME_MS = 40;
 const int TWINKLE_STEP_MS = 110;
 
 
-const uint16_t DAY_TOP = rgb(28, 44, 110);
-const uint16_t DAY_BOTTOM = rgb(25, 80, 160);
-const uint16_t DAY_GLOW = rgb(110, 195, 255);
+const uint16_t DAY_TOP = rgb(8, 14, 45);
+const uint16_t DAY_BOTTOM = rgb(12, 32, 80);
+const uint16_t DAY_GLOW = rgb(50, 110, 180);
 const uint16_t NIGHT_TOP = rgb(28, 26, 38);
 const uint16_t NIGHT_BOTTOM = rgb(30, 22, 58);
 const uint16_t NIGHT_GLOW = rgb(115, 36, 150);
@@ -42,9 +42,9 @@ const uint16_t BANDS[17] = {
 };
 
 const float SUN_X = 6, SUN_Y = 59;
-const float SUN_GLOW_R = 42;
+const float SUN_GLOW_R = 32;
 const float SUN_CORE_R = 4.2f, SUN_RING_R = 6.0f, SUN_HALO_R = 7.5f;
-const int SUN_GLOW_PCT = 90;
+const int SUN_GLOW_PCT = 60;
 const int SUN_HALO_PCT = 60;
 const float NIGHT_GLOW_X = 14, NIGHT_GLOW_Y = 46;
 const float NIGHT_GLOW_RX = 28, NIGHT_GLOW_RY = 13;
@@ -76,7 +76,7 @@ const uint8_t STARS[][3] = {
 const int STAR_COUNT = sizeof(STARS) / sizeof(STARS[0]);
 const int LAYER_MS[3] = {330, 200, 100};
 const int LAYER_NIGHT[3] = {45, 70, 100};
-const int LAYER_DAY[3] = {15, 22, 30};
+const int LAYER_DAY[3] = {35, 50, 70};
 
 
 static const char *const DAYS[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};

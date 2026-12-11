@@ -72,7 +72,7 @@ void MarioTheme::end(MatrixPanel_I2S_DMA *panel) {
 
 void MarioTheme::update(MatrixPanel_I2S_DMA *panel, const struct tm &now) {
     // Day or night? The first time, draw it straight away. After that, fade one step at a time.
-    bool isNight = now.tm_hour >= NIGHT_FROM_HOUR || now.tm_hour < NIGHT_TO_HOUR;
+    bool isNight = nightPreview || now.tm_hour >= NIGHT_FROM_HOUR || now.tm_hour < NIGHT_TO_HOUR;
     int target = isNight ? FADE_STEPS : 0;
     if (nightLevel < 0) {
         nightLevel = target;

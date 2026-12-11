@@ -62,7 +62,7 @@ void SpaceTheme::update(MatrixPanel_I2S_DMA *panel, const struct tm &now) {
     lastFrame = ms;
 
     // first time go there, after that fade
-    bool isNight = now.tm_hour >= NIGHT_FROM_HOUR || now.tm_hour < NIGHT_TO_HOUR;
+    bool isNight = nightPreview || now.tm_hour >= NIGHT_FROM_HOUR || now.tm_hour < NIGHT_TO_HOUR;
     int target = isNight ? FADE_STEPS : 0;
     if (nightLevel < 0) {
         nightLevel = target;
@@ -141,7 +141,8 @@ void SpaceTheme::drawStars(uint32_t ms) {
 // At night, every 6 to 15 seconds, a shooting star comes in at the top right and fades out
 void SpaceTheme::drawShootingStar(uint32_t ms) {
     if (!cometFlying) {
-        if (nightLevel < FADE_STEPS || (int32_t)(ms - nextComet) < 0) return;
+        if (!cometRequested && (nightLevel < FADE_STEPS || (int32_t)(ms - nextComet) < 0)) return;
+        cometRequested = false;
         cometFlying = true;
         cometStart = ms;
         cometX = random(60, 72);
