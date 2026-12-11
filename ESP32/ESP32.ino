@@ -159,7 +159,6 @@ void checkWeb() {
     setTimeZone(zone);
     settings.putInt("zone", zone);
     Serial.printf("Time zone: %s\n", zoneLabels[zone]);
-    if (features[current] == &clockFeature) startFeature(current);
   }
 
   int index = webTakeFeature();
