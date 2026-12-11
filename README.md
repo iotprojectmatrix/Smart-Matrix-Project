@@ -31,6 +31,8 @@ A real-time clock module keeps the time correct even without WiFi, and a light s
 * Adafruit BusIO - installed automatically with the library above
 * U8g2 (by oliver) and Adafruit NeoPixel - only for the WiFi controller firmware (its screen and LEDs)
 * RTClib (by Adafruit) - for the DS3231 real-time clock
+* ESP Async WebServer (by ESP32Async) - version 3.12.1 - for the web control page
+* Async TCP (by ESP32Async) - version 3.6.1 - needed by ESP Async WebServer
 
 ## Getting started (after cloning the repo)
 
