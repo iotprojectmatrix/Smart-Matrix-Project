@@ -144,9 +144,12 @@ void checkWeb() {
 
   WebClock clockTodo = webTakeClock();
   int theme = webTakeTheme();
-  if (clockTodo == WEB_CLOCK_JUMP && themes[currentTheme] != &marioTheme) {   // jump needs Mario
+  ClockTheme *needs = nullptr;   // jump needs Mario, comet needs Space
+  if (clockTodo == WEB_CLOCK_JUMP) needs = &marioTheme;
+  if (clockTodo == WEB_CLOCK_COMET) needs = &spaceTheme;
+  if (needs && themes[currentTheme] != needs) {
     for (int i = 0; i < THEME_COUNT; i++)
-      if (themes[i] == &marioTheme) theme = i;
+      if (themes[i] == needs) theme = i;
   }
   if (theme >= 0) {
     currentTheme = theme;
@@ -162,6 +165,7 @@ void checkWeb() {
     spaceTheme.setNightPreview(clockTodo == WEB_CLOCK_NIGHT_ON);
   }
   if (clockTodo == WEB_CLOCK_JUMP) marioTheme.jump();
+  if (clockTodo == WEB_CLOCK_COMET) spaceTheme.sendComet();
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;

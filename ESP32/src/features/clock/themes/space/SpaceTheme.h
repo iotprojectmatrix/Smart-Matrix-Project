@@ -8,6 +8,7 @@ public:
     void update(MatrixPanel_I2S_DMA *panel, const struct tm &now) override;
     void end(MatrixPanel_I2S_DMA *panel) override;
     void setNightPreview(bool on) { nightPreview = on; }
+    void sendComet() { cometRequested = true; }
 
 private:
     void makeBackground();   // space, glow and sun only remade when fade
@@ -45,6 +46,7 @@ private:
     };
     Spark sparks[40];
 
+    bool cometRequested = false;
     bool cometFlying = false;
     uint32_t cometStart = 0;
     uint32_t nextComet = 0;

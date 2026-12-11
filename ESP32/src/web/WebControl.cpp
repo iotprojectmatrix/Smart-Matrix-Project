@@ -76,13 +76,14 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
-  // /clock?do=night-on, night-off or jump
+  // /clock?do=night-on, night-off, jump or comet
   server.on("/clock", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (request->hasParam("do")) {
       String what = request->getParam("do")->value();
       if (what == "night-on") pendingClock = WEB_CLOCK_NIGHT_ON;
       if (what == "night-off") pendingClock = WEB_CLOCK_NIGHT_OFF;
       if (what == "jump") pendingClock = WEB_CLOCK_JUMP;
+      if (what == "comet") pendingClock = WEB_CLOCK_COMET;
     }
     request->redirect("/");
   });

@@ -141,7 +141,8 @@ void SpaceTheme::drawStars(uint32_t ms) {
 // At night, every 6 to 15 seconds, a shooting star comes in at the top right and fades out
 void SpaceTheme::drawShootingStar(uint32_t ms) {
     if (!cometFlying) {
-        if (nightLevel < FADE_STEPS || (int32_t)(ms - nextComet) < 0) return;
+        if (!cometRequested && (nightLevel < FADE_STEPS || (int32_t)(ms - nextComet) < 0)) return;
+        cometRequested = false;
         cometFlying = true;
         cometStart = ms;
         cometX = random(60, 72);
