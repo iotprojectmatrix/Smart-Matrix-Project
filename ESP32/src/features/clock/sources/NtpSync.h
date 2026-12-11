@@ -9,5 +9,4 @@ public:
 
 private:
   RtcClock *rtc;
-  uint32_t lastCheck = 0;
 };
