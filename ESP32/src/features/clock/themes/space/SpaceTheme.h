@@ -7,6 +7,7 @@ public:
     void begin(MatrixPanel_I2S_DMA *panel) override;
     void update(MatrixPanel_I2S_DMA *panel, const struct tm &now) override;
     void end(MatrixPanel_I2S_DMA *panel) override;
+    void setNightPreview(bool on) { nightPreview = on; }
 
 private:
     void makeBackground();   // space, glow and sun only remade when fade
@@ -28,6 +29,7 @@ private:
     GFXcanvas16 *frame = nullptr;       // the frame being put together
     uint16_t *background = nullptr;     // the background
 
+    bool nightPreview = false;
     int nightLevel = -1;        // 0 is day, FADE_STEPS is night, in between is fading -1 not started
     uint32_t lastFadeStep = 0;
     uint32_t lastFrame = 0;

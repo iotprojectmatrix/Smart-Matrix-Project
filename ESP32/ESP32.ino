@@ -142,16 +142,26 @@ void checkWeb() {
   int index = webTakeFeature();
   if (index >= 0) startFeature(index);
 
+  WebClock clockTodo = webTakeClock();
   int theme = webTakeTheme();
+  if (clockTodo == WEB_CLOCK_JUMP && themes[currentTheme] != &marioTheme) {   // jump needs Mario
+    for (int i = 0; i < THEME_COUNT; i++)
+      if (themes[i] == &marioTheme) theme = i;
+  }
   if (theme >= 0) {
     currentTheme = theme;
     clockFeature.setTheme(themes[theme]);
     Serial.printf("Clock theme: %s\n", themeLabels[theme]);
-    if (features[current] != &clockFeature) {
-      for (int i = 0; i < FEATURE_COUNT; i++)
-        if (features[i] == &clockFeature) startFeature(i);
-    }
   }
+  if ((theme >= 0 || clockTodo != WEB_CLOCK_NONE) && features[current] != &clockFeature) {
+    for (int i = 0; i < FEATURE_COUNT; i++)
+      if (features[i] == &clockFeature) startFeature(i);
+  }
+  if (clockTodo == WEB_CLOCK_NIGHT_ON || clockTodo == WEB_CLOCK_NIGHT_OFF) {
+    marioTheme.setNightPreview(clockTodo == WEB_CLOCK_NIGHT_ON);
+    spaceTheme.setNightPreview(clockTodo == WEB_CLOCK_NIGHT_ON);
+  }
+  if (clockTodo == WEB_CLOCK_JUMP) marioTheme.jump();
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;

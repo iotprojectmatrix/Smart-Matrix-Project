@@ -62,7 +62,7 @@ void SpaceTheme::update(MatrixPanel_I2S_DMA *panel, const struct tm &now) {
     lastFrame = ms;
 
     // first time go there, after that fade
-    bool isNight = now.tm_hour >= NIGHT_FROM_HOUR || now.tm_hour < NIGHT_TO_HOUR;
+    bool isNight = nightPreview || now.tm_hour >= NIGHT_FROM_HOUR || now.tm_hour < NIGHT_TO_HOUR;
     int target = isNight ? FADE_STEPS : 0;
     if (nightLevel < 0) {
         nightLevel = target;

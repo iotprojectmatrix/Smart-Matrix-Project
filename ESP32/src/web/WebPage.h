@@ -21,6 +21,11 @@ const char WEB_PAGE[] PROGMEM = R"html(<!DOCTYPE html>
 <form action="/theme">
 %THEMES%
 </form>
+<form action="/clock">
+<button name="do" value="night-on">Night preview on</button>
+<button name="do" value="night-off">Night preview off</button>
+<button name="do" value="jump">Mario jump</button>
+</form>
 
 <h2>Stopwatch</h2>
 <form action="/stopwatch">

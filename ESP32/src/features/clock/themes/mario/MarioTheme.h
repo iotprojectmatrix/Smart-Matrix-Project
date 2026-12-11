@@ -10,6 +10,7 @@ public:
   void update(MatrixPanel_I2S_DMA *panel, const struct tm &now) override;
   void end(MatrixPanel_I2S_DMA *panel) override;
   void jump() { jumpRequested = true; }
+  void setNightPreview(bool on) { nightPreview = on; }
 
 private:
   void drawScene(MatrixPanel_I2S_DMA *panel);
@@ -46,6 +47,7 @@ private:
   uint32_t lastMarioStep = 0;
   uint32_t lastBlockStep = 0;
 
+  bool nightPreview = false;
   int nightLevel = -1;        // 0 is day, FADE_STEPS is night, in between is fading; -1: not drawn yet
   uint32_t lastFadeStep = 0;
   uint8_t tick = 0;           // counts twinkle steps

@@ -20,6 +20,7 @@ static ButtonList features, themes;
 static std::atomic<int> pendingFeature(-1);
 static std::atomic<int> pendingTheme(-1);
 static std::atomic<int> pendingStopwatch(WEB_STOPWATCH_NONE);
+static std::atomic<int> pendingClock(WEB_CLOCK_NONE);
 
 // One button per entry, the one showing now marked
 static String buttons(const ButtonList &list) {
@@ -75,6 +76,17 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
+  // /clock?do=night-on, night-off or jump
+  server.on("/clock", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (request->hasParam("do")) {
+      String what = request->getParam("do")->value();
+      if (what == "night-on") pendingClock = WEB_CLOCK_NIGHT_ON;
+      if (what == "night-off") pendingClock = WEB_CLOCK_NIGHT_OFF;
+      if (what == "jump") pendingClock = WEB_CLOCK_JUMP;
+    }
+    request->redirect("/");
+  });
+
   server.onNotFound([](AsyncWebServerRequest *request) { request->send(404, "text/plain", "Not found"); });
   server.begin();
   Serial.println("Web: server started on port 80");
@@ -98,6 +110,10 @@ int webTakeFeature() {
 
 int webTakeTheme() {
   return pendingTheme.exchange(-1);
+}
+
+WebClock webTakeClock() {
+  return (WebClock)pendingClock.exchange(WEB_CLOCK_NONE);
 }
 
 WebStopwatch webTakeStopwatch() {
