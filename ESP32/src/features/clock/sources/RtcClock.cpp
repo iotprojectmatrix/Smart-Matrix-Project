@@ -17,9 +17,12 @@ bool RtcClock::getTime(struct tm &now) {
 }
 
 bool RtcClock::setTime(const struct tm &now) {
-  if (!found) return false;
   struct tm local = now;
-  time_t utc = mktime(&local);                   // local time -> UTC
+  return setUtc(mktime(&local));                 // local time -> UTC
+}
+
+bool RtcClock::setUtc(time_t utc) {
+  if (!found) return false;
   rtc.adjust(DateTime((uint32_t)utc));           // also clears the "clock stopped" flag
   return true;
 }

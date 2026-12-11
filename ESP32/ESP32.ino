@@ -8,12 +8,14 @@
 */
 
 #include <WiFi.h>
+#include <Preferences.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include "parameters.h"
 #include "SECRETS.h"
 #include "src/Feature.h"
 #include "src/features/clock/ClockFeature.h"
 #include "src/features/clock/sources/RtcClock.h"
+#include "src/features/clock/sources/NtpSync.h"
 #include "src/features/clock/themes/PlainTheme.h"
 #include "src/features/clock/themes/mario/MarioTheme.h"
 #include "src/features/clock/themes/digital/DigitalTheme.h"
@@ -30,7 +32,7 @@ MatrixPanel_I2S_DMA *panel;   // THE panel: created once in setup(), shared by e
 
 // ---- clock: time sources and themes
 RtcClock rtcClock;
-// WifiClock wifiClock;       // internet time (your friend's part)
+NtpSync ntpSync(&rtcClock);
 MarioTheme marioTheme;
 DigitalTheme digitalTheme;
 SpaceTheme spaceTheme;
@@ -38,6 +40,14 @@ ClockTheme *themes[] = {&marioTheme, &digitalTheme, &spaceTheme};
 const char *themeLabels[] = {"Mario", "Digital", "Space"};
 const int THEME_COUNT = sizeof(themes) / sizeof(themes[0]);
 int currentTheme = 0;
+
+const char *zoneRules[] = {TIME_ZONE, "UTC0", "GMT0BST,M3.5.0/1,M10.5.0", "CET-1CEST,M3.5.0,M10.5.0/3",
+                           "<+04>-4", "JST-9", "EST5EDT,M3.2.0,M11.1.0", "PST8PDT,M3.2.0,M11.1.0"};
+const char *zoneLabels[] = {"Israel", "UTC", "London", "Paris / Berlin",
+                            "Dubai", "Tokyo", "New York", "Los Angeles"};
+const int ZONE_COUNT = sizeof(zoneRules) / sizeof(zoneRules[0]);
+int currentZone = 0;
+Preferences settings;
 
 // ---- every feature, in the order the BOOT button goes through them
 ClockFeature clockFeature(&rtcClock, themes[0]);
@@ -136,15 +146,27 @@ void checkBootButton() {
   if (down) startFeature((current + 1) % FEATURE_COUNT);
 }
 
-// Does what the web page asked for, between two frames
+void setTimeZone(int zone) {
+  currentZone = zone;
+  setenv("TZ", zoneRules[zone], 1);
+  tzset();
+}
+
 void checkWeb() {
   webUpdate();
+  int zone = webTakeTimeZone();
+  if (zone >= 0) {
+    setTimeZone(zone);
+    settings.putInt("zone", zone);
+    Serial.printf("Time zone: %s\n", zoneLabels[zone]);
+  }
+
   int index = webTakeFeature();
   if (index >= 0) startFeature(index);
 
   WebClock clockTodo = webTakeClock();
   int theme = webTakeTheme();
-  ClockTheme *needs = nullptr;   // jump needs Mario, comet needs Space
+  ClockTheme *needs = nullptr;
   if (clockTodo == WEB_CLOCK_JUMP) needs = &marioTheme;
   if (clockTodo == WEB_CLOCK_COMET) needs = &spaceTheme;
   if (needs && themes[currentTheme] != needs) {
@@ -169,7 +191,7 @@ void checkWeb() {
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;
-  if (features[current] != &stopwatchFeature) {   // opening it starts it, so no toggle after
+  if (features[current] != &stopwatchFeature) {   // opening it starts it
     for (int i = 0; i < FEATURE_COUNT; i++)
       if (features[i] == &stopwatchFeature) startFeature(i);
     if (todo == WEB_STOPWATCH_TOGGLE) return;
@@ -200,15 +222,17 @@ void setup() {
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
 
   setupPanel();
-  setenv("TZ", TIME_ZONE, 1);   // local time for every clock source
-  tzset();
+  settings.begin("matrix");
+  setTimeZone(constrain(settings.getInt("zone", 0), 0, ZONE_COUNT - 1));   // local time for every clock source
   setupWiFi();
+  ntpSync.begin(zoneRules[currentZone]);
   struct tm now;
   if (!rtcClock.begin()) Serial.println("RTC: not found (check its wiring)");
   else if (!rtcClock.getTime(now)) Serial.println("RTC: no time yet. Type  set YYYY-MM-DD HH:MM:SS  to set it.");
 
   startFeature(START_FEATURE);
   webBegin(featureLabels, FEATURE_COUNT, &current, themeLabels, THEME_COUNT, &currentTheme);
+  webAddTimeZones(zoneLabels, ZONE_COUNT, &currentZone);
 }
 
 void loop() {
@@ -216,5 +240,6 @@ void loop() {
   checkSerial();
   checkWiFi();
   checkWeb();
+  ntpSync.update();
   features[current]->update();
 }

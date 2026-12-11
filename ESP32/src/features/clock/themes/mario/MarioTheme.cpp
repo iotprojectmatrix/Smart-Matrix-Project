@@ -84,9 +84,9 @@ void MarioTheme::update(MatrixPanel_I2S_DMA *panel, const struct tm &now) {
     }
     if (nightLevel > 0) twinkle(panel);
 
-    if (now.tm_min != lastMinute) {
+    if (now.tm_hour * 60 + now.tm_min != lastMinute) {   // the hour too: a new time zone can keep the minute
         bool first = lastMinute < 0;
-        lastMinute = now.tm_min;
+        lastMinute = now.tm_hour * 60 + now.tm_min;
         snprintf(nextHour, sizeof(nextHour), "%d", now.tm_hour);
         snprintf(nextMinute, sizeof(nextMinute), "%02d", now.tm_min);
         if (first) {   // just show the time
