@@ -33,6 +33,25 @@ const char WEB_PAGE[] PROGMEM = R"html(<!DOCTYPE html>
 %ZONES%
 </form>
 
+<h2>Timer</h2>
+<form action="/timer">
+<button name="sec" value="10">10 sec (test)</button>
+<button name="sec" value="60">1 min</button>
+<button name="sec" value="300">5 min</button>
+<button name="sec" value="600">10 min</button>
+<button name="sec" value="1500">25 min</button>
+</form>
+<form action="/timer">
+<input type="number" name="min" min="1" max="99" placeholder="minutes">
+<button>Set</button>
+</form>
+<form action="/timer">
+<button name="do" value="minus">-1 min</button>
+<button name="do" value="plus">+1 min</button>
+<button name="do" value="toggle">Start / pause</button>
+<button name="do" value="reset">Reset</button>
+</form>
+
 <h2>Stopwatch</h2>
 <form action="/stopwatch">
 <button name="do" value="toggle">Start / pause</button>

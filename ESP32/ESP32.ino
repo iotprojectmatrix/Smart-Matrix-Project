@@ -152,6 +152,22 @@ void setTimeZone(int zone) {
   tzset();
 }
 
+// Timer buttons on the web page: any of them also brings the timer onto the panel
+void checkWebTimer() {
+  int seconds = webTakeTimerSeconds();
+  WebTimer todo = webTakeTimer();
+  if (seconds < 0 && todo == WEB_TIMER_NONE) return;
+  if (features[current] != &timerFeature) {
+    for (int i = 0; i < FEATURE_COUNT; i++)
+      if (features[i] == &timerFeature) startFeature(i);
+  }
+  if (seconds >= 0) timerFeature.setSeconds(seconds);
+  if (todo == WEB_TIMER_TOGGLE) timerFeature.startStop();
+  if (todo == WEB_TIMER_RESET) timerFeature.reset();
+  if (todo == WEB_TIMER_PLUS) timerFeature.addMinutes(1);
+  if (todo == WEB_TIMER_MINUS) timerFeature.addMinutes(-1);
+}
+
 void checkWeb() {
   webUpdate();
   int zone = webTakeTimeZone();
@@ -188,6 +204,8 @@ void checkWeb() {
   }
   if (clockTodo == WEB_CLOCK_JUMP) marioTheme.jump();
   if (clockTodo == WEB_CLOCK_COMET) spaceTheme.sendComet();
+
+  checkWebTimer();
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;

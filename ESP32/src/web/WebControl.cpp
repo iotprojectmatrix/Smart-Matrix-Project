@@ -22,6 +22,8 @@ static std::atomic<int> pendingTheme(-1);
 static std::atomic<int> pendingZone(-1);
 static std::atomic<int> pendingStopwatch(WEB_STOPWATCH_NONE);
 static std::atomic<int> pendingClock(WEB_CLOCK_NONE);
+static std::atomic<int> pendingTimer(WEB_TIMER_NONE);
+static std::atomic<int> pendingTimerSeconds(-1);
 
 static String buttons(const ButtonList &list) {
   String html;
@@ -87,6 +89,22 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
+  // /timer?do=toggle|reset|plus|minus   /timer?sec=N (presets)   /timer?min=N (the box)
+  server.on("/timer", HTTP_GET, [](AsyncWebServerRequest *request) {
+    int seconds = -1;
+    if (request->hasParam("sec")) seconds = request->getParam("sec")->value().toInt();
+    else if (request->hasParam("min")) seconds = request->getParam("min")->value().toInt() * 60;
+    if (seconds > 0) pendingTimerSeconds = seconds;   // 0 or junk: ignored
+    if (request->hasParam("do")) {
+      String what = request->getParam("do")->value();
+      if (what == "toggle") pendingTimer = WEB_TIMER_TOGGLE;
+      if (what == "reset") pendingTimer = WEB_TIMER_RESET;
+      if (what == "plus") pendingTimer = WEB_TIMER_PLUS;
+      if (what == "minus") pendingTimer = WEB_TIMER_MINUS;
+    }
+    request->redirect("/");
+  });
+
   server.onNotFound([](AsyncWebServerRequest *request) { request->send(404, "text/plain", "Not found"); });
   server.begin();
   Serial.println("Web: server started on port 80");
@@ -122,6 +140,14 @@ int webTakeTheme() {
 
 WebClock webTakeClock() {
   return (WebClock)pendingClock.exchange(WEB_CLOCK_NONE);
+}
+
+WebTimer webTakeTimer() {
+  return (WebTimer)pendingTimer.exchange(WEB_TIMER_NONE);
+}
+
+int webTakeTimerSeconds() {
+  return pendingTimerSeconds.exchange(-1);
 }
 
 WebStopwatch webTakeStopwatch() {
