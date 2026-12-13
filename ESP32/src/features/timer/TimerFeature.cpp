@@ -10,14 +10,14 @@ void TimerFeature::begin(MatrixPanel_I2S_DMA *p) {
 
 void TimerFeature::setSeconds(uint32_t seconds) {
   seconds = constrain(seconds, 1u, TIMER_MAX_SECONDS);
-  durationMs = seconds * TIMER_MS_PER_SECOND;
+  chosenMs = seconds * TIMER_MS_PER_SECOND;
   reset();
 }
 
 void TimerFeature::addMinutes(int minutes) {
   int32_t seconds = (int32_t)(durationMs / TIMER_MS_PER_SECOND) + minutes * 60;   // signed: -1 min can go below 0
   seconds = constrain(seconds, 1, (int32_t)TIMER_MAX_SECONDS);
-  durationMs = seconds * TIMER_MS_PER_SECOND;
+  durationMs = max(seconds * TIMER_MS_PER_SECOND, elapsedMs());   // -1 past zero: time up now, not a 1 s timer
   done = false;
   dirty = true;
   checkDone();   // -1 min may take it past zero
@@ -32,6 +32,7 @@ void TimerFeature::startStop() {
 }
 
 void TimerFeature::reset() {
+  durationMs = chosenMs;
   running = false;
   done = false;
   countedMs = 0;
@@ -51,6 +52,8 @@ uint32_t TimerFeature::remainingMs() {
 void TimerFeature::checkDone() {
   if (done || remainingMs() > 0) return;
   done = true;
+  timeUpNews = true;
+  doneAt = millis();
   running = false;
   countedMs = durationMs;
   flashOn = false;
@@ -59,18 +62,30 @@ void TimerFeature::checkDone() {
   Serial.println("Timer: time up");
 }
 
+bool TimerFeature::takeTimeUp() {
+  if (running) checkDone();   // a paused timer can't reach zero on its own (and at power-on nothing runs)
+  bool news = timeUpNews;
+  timeUpNews = false;
+  return news;
+}
+
+bool TimerFeature::flashing() {
+  return done && millis() - doneAt < TIMER_ALERT_MS;
+}
+
 uint16_t TimerFeature::color() { return running ? TIMER_RUNNING_COLOR : TIMER_PAUSED_COLOR; }
 uint16_t TimerFeature::tint() { return running ? TIMER_RUNNING_TINT : TIMER_PAUSED_TINT; }
 
 void TimerFeature::update() {
-  checkDone();   // counts even while another feature is on the panel
+  checkDone();   // while another feature is on the panel, loop() checks through takeTimeUp()
   if (!panel) return;
 
-  if (done) {   // flash TIME UP, one change every TIMER_FLASH_MS
-    if (!dirty && millis() - flashAt < TIMER_FLASH_MS) return;
+  if (done) {   // flash TIME UP, one change every TIMER_FLASH_MS, then leave it on
+    bool flash = flashing();
+    if (!dirty && (flash ? millis() - flashAt < TIMER_FLASH_MS : !flashOn)) return;
     dirty = false;
     flashAt = millis();
-    flashOn = !flashOn;
+    flashOn = flash && !flashOn;
     drawTimeUp(flashOn);
     return;
   }
@@ -90,7 +105,7 @@ void TimerFeature::repaint() {
   printCentered(TIMER_TITLE, TIMER_TITLE_Y, TIMER_TITLE_SIZE, TIMER_TITLE_COLOR, tint());
 
   uint32_t total = durationMs / TIMER_MS_PER_SECOND;
-  char text[10];
+  char text[16];
   snprintf(text, sizeof(text), "of %02lu:%02lu", (unsigned long)(total / 60), (unsigned long)(total % 60));
   printCentered(text, TIMER_TOTAL_Y, TIMER_TOTAL_SIZE, color(), tint());
 
@@ -100,7 +115,7 @@ void TimerFeature::repaint() {
 
 void TimerFeature::drawTime(uint32_t seconds) {
   shownSeconds = seconds;
-  char text[6];
+  char text[16];
   snprintf(text, sizeof(text), "%02lu:%02lu", (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
   printCentered(text, TIMER_TIME_Y, TIMER_TIME_SIZE, color(), tint());
 }

@@ -93,7 +93,10 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
   server.on("/timer", HTTP_GET, [](AsyncWebServerRequest *request) {
     int seconds = -1;
     if (request->hasParam("sec")) seconds = request->getParam("sec")->value().toInt();
-    else if (request->hasParam("min")) seconds = request->getParam("min")->value().toInt() * 60;
+    else if (request->hasParam("min")) {
+      long minutes = request->getParam("min")->value().toInt();
+      if (minutes >= 1 && minutes <= 99) seconds = minutes * 60;   // check first: a huge number * 60 overflows
+    }
     if (seconds > 0) pendingTimerSeconds = seconds;   // 0 or junk: ignored
     if (request->hasParam("do")) {
       String what = request->getParam("do")->value();

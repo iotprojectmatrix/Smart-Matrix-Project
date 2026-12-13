@@ -11,6 +11,7 @@ const uint32_t TIMER_MS_PER_SECOND = 1000;
 const uint32_t TIMER_DEFAULT_SECONDS = 5 * 60;      // what it shows when first opened
 const uint32_t TIMER_MAX_SECONDS = 99 * 60 + 59;    // MM:SS can show at most 99:59
 const uint32_t TIMER_FLASH_MS = 500;                // TIME UP flashes on and off this often
+const uint32_t TIMER_ALERT_MS = 5000;               // for this long, then it stays on without flashing
 
 // The built-in font: each character is 6x8 pixels at size 1
 const int TIMER_CHAR_W = 6;
