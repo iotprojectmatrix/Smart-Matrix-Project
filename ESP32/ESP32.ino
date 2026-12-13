@@ -74,6 +74,13 @@ void startFeature(int index) {
   features[current]->begin(panel);
 }
 
+// Brings a feature onto the panel, if it isn't there already
+void showFeature(Feature *feature) {
+  if (features[current] == feature) return;
+  for (int i = 0; i < FEATURE_COUNT; i++)
+    if (features[i] == feature) startFeature(i);
+}
+
 void setupPanel() {
   HUB75_I2S_CFG::i2s_pins pins = PANEL_PINS;
   HUB75_I2S_CFG cfg(PANEL_WIDTH, PANEL_HEIGHT, PANEL_CHAIN, pins);
@@ -152,6 +159,37 @@ void setTimeZone(int zone) {
   tzset();
 }
 
+// At zero, TIME UP comes to the front from any feature, flashes, then the panel goes back
+int timeUpFrom = -1;   // the feature TIME UP took the panel from, -1 if none
+
+void checkTimeUp() {
+  if (timerFeature.takeTimeUp() && features[current] != &timerFeature) {
+    timeUpFrom = current;
+    showFeature(&timerFeature);
+  }
+  if (timeUpFrom >= 0 && !timerFeature.flashing()) {
+    if (features[current] == &timerFeature) startFeature(timeUpFrom);   // unless someone switched feature meanwhile
+    timeUpFrom = -1;
+  }
+}
+
+// Timer buttons on the web page: any of them also brings the timer onto the panel
+void checkWebTimer() {
+  int seconds = webTakeTimerSeconds();
+  WebTimer todo = webTakeTimer();
+  if (seconds < 0 && todo == WEB_TIMER_NONE) return;
+  timeUpFrom = -1;   // someone is using the timer: keep it on the panel
+  if (features[current] != &timerFeature) {
+    for (int i = 0; i < FEATURE_COUNT; i++)
+      if (features[i] == &timerFeature) startFeature(i);
+  }
+  if (seconds >= 0) timerFeature.setSeconds(seconds);
+  if (todo == WEB_TIMER_TOGGLE) timerFeature.startStop();
+  if (todo == WEB_TIMER_RESET) timerFeature.reset();
+  if (todo == WEB_TIMER_PLUS) timerFeature.addMinutes(1);
+  if (todo == WEB_TIMER_MINUS) timerFeature.addMinutes(-1);
+}
+
 void checkWeb() {
   webUpdate();
   int zone = webTakeTimeZone();
@@ -188,6 +226,8 @@ void checkWeb() {
   }
   if (clockTodo == WEB_CLOCK_JUMP) marioTheme.jump();
   if (clockTodo == WEB_CLOCK_COMET) spaceTheme.sendComet();
+
+  checkWebTimer();
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;
@@ -242,4 +282,5 @@ void loop() {
   checkWeb();
   ntpSync.update();
   features[current]->update();
+  checkTimeUp();
 }
