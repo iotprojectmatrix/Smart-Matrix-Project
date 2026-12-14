@@ -3,8 +3,10 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <atomic>
+#include <mutex>
 #include "WebControl.h"
 #include "WebPage.h"
+#include "../features/text/TextAssets.h"
 
 #define WEB_NAME "smartmatrix"
 
@@ -25,6 +27,11 @@ static std::atomic<int> pendingClock(WEB_CLOCK_NONE);
 static std::atomic<int> pendingTimer(WEB_TIMER_NONE);
 static std::atomic<int> pendingTimerSeconds(-1);
 
+// The text form: the server task writes it, loop() reads it, so the lock keeps them apart
+static std::mutex textLock;
+static WebText text;            // what the form shows
+static bool textSent = false;   // sent from the page, and loop() hasn't taken it yet
+
 static String buttons(const ButtonList &list) {
   String html;
   for (int i = 0; i < list.count; i++) {
@@ -35,10 +42,51 @@ static String buttons(const ButtonList &list) {
   return html;
 }
 
+// The typed text, safe inside <textarea>. % too: the page filler would take it for a %NAME%
+static String escaped(const String &typed) {
+  String html;
+  for (char c : typed) {
+    if (c == '&') html += "&amp;";
+    else if (c == '<') html += "&lt;";
+    else if (c == '>') html += "&gt;";
+    else if (c == '%') html += "&#37;";
+    else html += c;
+  }
+  return html;
+}
+
+static String radio(const char *name, int value, bool checked, const String &label) {
+  return "<label style=\"white-space:nowrap\"><input type=\"radio\" name=\"" + String(name) + "\" value=\"" + String(value) + "\"" +
+         (checked ? " checked" : "") + ">" + label + "</label>\n";
+}
+
+static String textColors() {
+  String html;
+  for (int i = 0; i < TEXT_COLOR_COUNT; i++) {
+    const TextColor &c = TEXT_COLORS[i];
+    String swatch = i == TEXT_RAINBOW ? "linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta)"
+                                      : "rgb(" + String(c.r) + "," + String(c.g) + "," + String(c.b) + ")";
+    html += radio("c", i, i == text.color,
+                  "<span style=\"background:" + swatch + ";border:1px solid gray\">&nbsp;&nbsp;&nbsp;</span>&nbsp;" + c.name);
+  }
+  return html;
+}
+
+static String textSpeeds() {
+  String html;
+  for (int i = 0; i < TEXT_SPEED_COUNT; i++) html += radio("s", i, i == text.speed, TEXT_SPEEDS[i].name);
+  return html;
+}
+
 static String fillPage(const String &name) {
   if (name == "MODES") return buttons(features);
   if (name == "THEMES") return buttons(themes);
   if (name == "ZONES") return buttons(zones);
+  std::lock_guard<std::mutex> lock(textLock);
+  if (name == "TEXT") return escaped(text.text);
+  if (name == "TEXTCOLORS") return textColors();
+  if (name == "TEXTSPEEDS") return textSpeeds();
+  if (name == "TEXTSCROLL") return text.scroll ? " checked" : "";
   return String();
 }
 
@@ -108,6 +156,21 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
+  // /text?t=Hello&c=0&s=1&scroll=1 (the text form). Empty text keeps the text there is.
+  server.on("/text", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (request->hasParam("t")) {
+      std::lock_guard<std::mutex> lock(textLock);
+      String typed = request->getParam("t")->value();
+      typed.trim();
+      if (typed.length() > 0) text.text = typed.substring(0, 4 * TEXT_MAX_CHARS);   // UTF-8: up to 4 bytes a character
+      if (request->hasParam("c")) text.color = constrain(request->getParam("c")->value().toInt(), 0, TEXT_COLOR_COUNT - 1);
+      if (request->hasParam("s")) text.speed = constrain(request->getParam("s")->value().toInt(), 0, TEXT_SPEED_COUNT - 1);
+      text.scroll = request->hasParam("scroll");
+      textSent = true;
+    }
+    request->redirect("/");
+  });
+
   server.onNotFound([](AsyncWebServerRequest *request) { request->send(404, "text/plain", "Not found"); });
   server.begin();
   Serial.println("Web: server started on port 80");
@@ -155,4 +218,17 @@ int webTakeTimerSeconds() {
 
 WebStopwatch webTakeStopwatch() {
   return (WebStopwatch)pendingStopwatch.exchange(WEB_STOPWATCH_NONE);
+}
+
+void webSetText(const WebText &newText) {
+  std::lock_guard<std::mutex> lock(textLock);
+  text = newText;
+}
+
+bool webTakeText(WebText &sent) {
+  std::lock_guard<std::mutex> lock(textLock);
+  if (!textSent) return false;
+  textSent = false;
+  sent = text;
+  return true;
 }

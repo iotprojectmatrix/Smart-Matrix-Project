@@ -190,6 +190,36 @@ void checkWebTimer() {
   if (todo == WEB_TIMER_MINUS) timerFeature.addMinutes(-1);
 }
 
+// Text: the web page sends it, the panel shows it, and flash keeps it for the next power-on
+void applyText(const WebText &text) {
+  textFeature.setText(text.text.c_str());
+  textFeature.setColor(text.color);
+  textFeature.setSpeed(text.speed);
+  textFeature.setScroll(text.scroll);
+}
+
+void loadText() {
+  WebText text;
+  text.text = settings.isKey("text") ? settings.getString("text") : String(TEXT_DEFAULT);
+  text.color = constrain(settings.getInt("textColor", TEXT_DEFAULT_COLOR), 0, TEXT_COLOR_COUNT - 1);
+  text.speed = constrain(settings.getInt("textSpeed", TEXT_DEFAULT_SPEED), 0, TEXT_SPEED_COUNT - 1);
+  text.scroll = settings.getBool("textScroll", false);
+  applyText(text);
+  webSetText(text);
+}
+
+void checkWebText() {
+  WebText text;
+  if (!webTakeText(text)) return;
+  applyText(text);
+  showFeature(&textFeature);
+  settings.putString("text", text.text);
+  settings.putInt("textColor", text.color);
+  settings.putInt("textSpeed", text.speed);
+  settings.putBool("textScroll", text.scroll);
+  Serial.printf("Text: \"%s\"\n", text.text.c_str());
+}
+
 void checkWeb() {
   webUpdate();
   int zone = webTakeTimeZone();
@@ -228,6 +258,7 @@ void checkWeb() {
   if (clockTodo == WEB_CLOCK_COMET) spaceTheme.sendComet();
 
   checkWebTimer();
+  checkWebText();
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;
@@ -264,6 +295,7 @@ void setup() {
   setupPanel();
   settings.begin("matrix");
   setTimeZone(constrain(settings.getInt("zone", 0), 0, ZONE_COUNT - 1));   // local time for every clock source
+  loadText();   // the text last sent from the web page
   setupWiFi();
   ntpSync.begin(zoneRules[currentZone]);
   struct tm now;
