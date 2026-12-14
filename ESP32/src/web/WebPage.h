@@ -1,4 +1,4 @@
-// Don't use % in this page except for %MODES%, %THEMES% and %ZONES%: the server fills those in.
+// Don't use % in this page except for the %NAME% markers: the server fills those in.
 #pragma once
 #include <Arduino.h>
 
@@ -32,6 +32,17 @@ const char WEB_PAGE[] PROGMEM = R"html(<!DOCTYPE html>
 <form action="/timezone">
 %ZONES%
 </form>
+
+<h2>Text</h2>
+<form action="/text">
+<textarea name="t" rows="3" cols="30" maxlength="200" placeholder="Type a message">%TEXT%</textarea><br>
+%TEXTCOLORS%<br>
+Scroll speed: %TEXTSPEEDS%<br>
+<label><input type="checkbox" name="scroll" value="1"%TEXTSCROLL%> Scroll even if it fits</label><br>
+<button>Show text</button>
+</form>
+<p><small>Short text is shown big and still, long text scrolls. Enter starts a new line.
+Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 
 <h2>Timer</h2>
 <form action="/timer">
