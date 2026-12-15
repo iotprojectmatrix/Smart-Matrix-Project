@@ -11,11 +11,14 @@ public:
 
 private:
     void printCentered(MatrixPanel_I2S_DMA *panel, const char *text, int y, uint8_t size, uint16_t textColor);
-    void drawSecondsBar(MatrixPanel_I2S_DMA *panel, int second);
+    void makeDial();
+    void drawSecondsDial(MatrixPanel_I2S_DMA *panel, int second);
     static uint16_t dimmed(uint16_t rgb565, uint8_t percent);
 
     uint16_t color;
     int lastSecond = -1;
     char lastDate[12] = "";
     char lastTime[8] = "";
+    uint8_t dialX[64], dialY[64];   // the dial's pixels, clockwise from the top
+    int dialCount = 0;
 };

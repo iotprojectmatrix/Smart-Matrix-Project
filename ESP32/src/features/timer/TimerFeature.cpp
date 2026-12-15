@@ -10,17 +10,8 @@ void TimerFeature::begin(MatrixPanel_I2S_DMA *p) {
 
 void TimerFeature::setSeconds(uint32_t seconds) {
   seconds = constrain(seconds, 1u, TIMER_MAX_SECONDS);
-  chosenMs = seconds * TIMER_MS_PER_SECOND;
+  durationMs = seconds * TIMER_MS_PER_SECOND;
   reset();
-}
-
-void TimerFeature::addMinutes(int minutes) {
-  int32_t seconds = (int32_t)(durationMs / TIMER_MS_PER_SECOND) + minutes * 60;   // signed: -1 min can go below 0
-  seconds = constrain(seconds, 1, (int32_t)TIMER_MAX_SECONDS);
-  durationMs = max(seconds * TIMER_MS_PER_SECOND, elapsedMs());   // -1 past zero: time up now, not a 1 s timer
-  done = false;
-  dirty = true;
-  checkDone();   // -1 min may take it past zero
 }
 
 void TimerFeature::startStop() {
@@ -32,7 +23,6 @@ void TimerFeature::startStop() {
 }
 
 void TimerFeature::reset() {
-  durationMs = chosenMs;
   running = false;
   done = false;
   countedMs = 0;
@@ -104,19 +94,30 @@ void TimerFeature::repaint() {
   panel->fillScreen(tint());
   printCentered(TIMER_TITLE, TIMER_TITLE_Y, TIMER_TITLE_SIZE, TIMER_TITLE_COLOR, tint());
 
-  uint32_t total = durationMs / TIMER_MS_PER_SECOND;
+  unsigned long total = durationMs / TIMER_MS_PER_SECOND;
   char text[16];
-  snprintf(text, sizeof(text), "of %02lu:%02lu", (unsigned long)(total / 60), (unsigned long)(total % 60));
+  if (total >= 3600) snprintf(text, sizeof(text), "of %lu:%02lu:%02lu", total / 3600, total / 60 % 60, total % 60);
+  else snprintf(text, sizeof(text), "of %02lu:%02lu", total / 60, total % 60);
   printCentered(text, TIMER_TOTAL_Y, TIMER_TOTAL_SIZE, color(), tint());
 
   shownSeconds = UINT32_MAX;
+  shownHours = UINT32_MAX;
   ringShown = 0;
 }
 
 void TimerFeature::drawTime(uint32_t seconds) {
   shownSeconds = seconds;
   char text[16];
-  snprintf(text, sizeof(text), "%02lu:%02lu", (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
+  uint32_t hours = seconds / 3600;
+  if (hours != shownHours) {
+    shownHours = hours;
+    panel->fillRect(1, TIMER_HOURS_Y, panel->width() - 2, TIMER_CHAR_H * TIMER_HOURS_SIZE, tint());
+    if (hours > 0) {
+      snprintf(text, sizeof(text), "%luh", (unsigned long)hours);
+      printCentered(text, TIMER_HOURS_Y, TIMER_HOURS_SIZE, color(), tint());
+    }
+  }
+  snprintf(text, sizeof(text), "%02lu:%02lu", (unsigned long)(seconds / 60 % 60), (unsigned long)(seconds % 60));
   printCentered(text, TIMER_TIME_Y, TIMER_TIME_SIZE, color(), tint());
 }
 

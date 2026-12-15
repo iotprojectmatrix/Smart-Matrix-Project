@@ -17,7 +17,8 @@ private:
 
     // draw every frame back to front
     void drawStars(uint32_t ms);
-    void drawShootingStar(uint32_t ms);
+    void drawComets(uint32_t ms);
+    void launchComet(uint32_t ms);
     void drawPlanet(uint32_t ms);
     void drawRing(bool front);
     void drawDate(const struct tm &now);
@@ -46,9 +47,15 @@ private:
     };
     Spark sparks[40];
 
+    struct Comet {
+        float x, y;      // where it starts
+        float vx, vy;    // px per ms
+        uint32_t born;
+        uint16_t life;   // ms
+        uint8_t tail;    // px
+        bool alive;
+    };
+    Comet comets[COMET_COUNT];
     bool cometRequested = false;
-    bool cometFlying = false;
-    uint32_t cometStart = 0;
     uint32_t nextComet = 0;
-    float cometX = 0, cometY = 0;
 };

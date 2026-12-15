@@ -2,10 +2,10 @@
 #include "StopwatchFeature.h"
 #include "StopwatchAssets.h"
 
+// Keeps its time while another mode is on: it opens paused at 00:00 only the first time
 void StopwatchFeature::begin(MatrixPanel_I2S_DMA *p) {
     panel = p;
-    reset();
-    startStop();
+    shown = UINT32_MAX;
 }
 
 void StopwatchFeature::startStop() {

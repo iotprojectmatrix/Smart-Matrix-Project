@@ -4,8 +4,12 @@
 
 enum WebStopwatch { WEB_STOPWATCH_NONE, WEB_STOPWATCH_TOGGLE, WEB_STOPWATCH_RESET };
 enum WebClock { WEB_CLOCK_NONE, WEB_CLOCK_NIGHT_ON, WEB_CLOCK_NIGHT_OFF, WEB_CLOCK_JUMP, WEB_CLOCK_COMET };
-enum WebTimer { WEB_TIMER_NONE, WEB_TIMER_TOGGLE, WEB_TIMER_RESET, WEB_TIMER_PLUS, WEB_TIMER_MINUS };
-enum WebReminder { WEB_REMINDER_NONE, WEB_REMINDER_DISMISS, WEB_REMINDER_SNOOZE };
+enum WebTimer { WEB_TIMER_NONE, WEB_TIMER_TOGGLE, WEB_TIMER_RESET };
+enum WebReminder { WEB_REMINDER_NONE, WEB_REMINDER_DISMISS, WEB_REMINDER_SNOOZE, WEB_REMINDER_DISMISS_ALL };
+struct WebReminderAction {
+  WebReminder what = WEB_REMINDER_NONE;
+  uint16_t id = 0;   // which ReminderAlert
+};
 
 // The text form on the web page
 struct WebText {
@@ -30,4 +34,5 @@ void webSetText(const WebText &text);   // what the text form shows when the pag
 bool webTakeText(WebText &text);        // true once for each text sent from the page
 void webSetReminders(const ReminderList &list);   // what the reminder forms show
 bool webTakeReminders(ReminderList &list);        // true once for each change made on the page
-WebReminder webTakeReminder();
+void webSetReminderAlerts(const ReminderAlert *alerts, int count);   // ringing, missed and snoozed, with their buttons
+WebReminderAction webTakeReminderAction();

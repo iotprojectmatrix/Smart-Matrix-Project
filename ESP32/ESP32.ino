@@ -2,7 +2,7 @@
   Smart Matrix Display: firmware for the display's ESP32.
   Sets up the panel and WiFi once, then runs one feature at a time (the contract is in src/Feature.h).
 
-  BOOT button: dismiss a reminder, or switch to the next feature.
+  BOOT button: show and dismiss reminders, or switch to the next feature.
   Serial Monitor (115200): type  set YYYY-MM-DD HH:MM:SS  to set the RTC clock (local time).
   WiFi: copy SECRETS_template.h to SECRETS.h and fill in your WiFi name and password.
 */
@@ -49,7 +49,8 @@ const int ZONE_COUNT = sizeof(zoneRules) / sizeof(zoneRules[0]);
 int currentZone = 0;
 Preferences settings;
 
-// ---- every feature, in the order the BOOT button goes through them
+// ---- every feature: the modes in the order the BOOT button goes through them, then the reminders,
+// which only come up when one rings
 ClockFeature clockFeature(&rtcClock, themes[0]);
 ImageFeature imageFeature;
 GifFeature gifFeature;
@@ -59,10 +60,10 @@ TimerFeature timerFeature;
 StopwatchFeature stopwatchFeature;
 
 Feature *features[] = {&clockFeature, &imageFeature, &gifFeature, &textFeature,
-                       &reminderFeature, &timerFeature, &stopwatchFeature};
-const char *featureLabels[] = {"Clock", "Image", "GIF", "Text",
-                               "Reminder", "Timer", "Stopwatch"};
+                       &timerFeature, &stopwatchFeature, &reminderFeature};
+const char *modeLabels[] = {"Clock", "Image", "GIF", "Text", "Timer", "Stopwatch"};
 const int FEATURE_COUNT = sizeof(features) / sizeof(features[0]);
+const int MODE_COUNT = sizeof(modeLabels) / sizeof(modeLabels[0]);
 const int START_FEATURE = 0;   // the clock
 int current = -1;              // the running feature, -1 before the first one starts
 int alertFrom = -1;            // the feature an alert (TIME UP, a reminder) took the panel from, -1 if none
@@ -144,7 +145,7 @@ void checkWiFi() {
   }
 }
 
-// Short press: dismiss a reminder, or go to the next feature
+// Short press: dismiss the reminder on the panel, show a missed one, or go to the next mode
 void checkBootButton() {
   static bool wasDown = false;
   static uint32_t lastChange = 0;
@@ -152,7 +153,7 @@ void checkBootButton() {
   if (down == wasDown || millis() - lastChange < 50) return;   // no change, or still bouncing
   wasDown = down;
   lastChange = millis();
-  if (down && !reminderFeature.dismiss()) startFeature((current + 1) % FEATURE_COUNT);
+  if (down && !reminderFeature.boot()) startFeature((current + 1) % MODE_COUNT);
 }
 
 void setTimeZone(int zone) {
@@ -176,23 +177,24 @@ void saveReminders() {
 
 void checkAlerts() {
   if (timerFeature.takeTimeUp()) startAlert(&timerFeature);
-  if (reminderFeature.tick()) {
-    startAlert(&reminderFeature);
-    saveReminders();   // a "once" reminder is gone now
-  }
+  reminderFeature.tick();
+  if (reminderFeature.takeShow()) startAlert(&reminderFeature);
+  if (reminderFeature.takeListChanged()) saveReminders();   // a "once" reminder is gone now
+  if (reminderFeature.takeAlertsChanged()) webSetReminderAlerts(reminderFeature.alerts(), reminderFeature.alertCount());
   if (alertFrom >= 0 && !features[current]->alerting()) startFeature(alertFrom);
 }
 
-// A missed reminder leaves a dot over whatever feature is on the panel. When it goes, the feature draws itself again.
-void drawMissedDot() {
-  static bool shown = false;
-  if (reminderFeature.missed()) {
-    reminderFeature.drawDot(panel);
-  } else if (shown) {
-    panel->fillRect(REMINDER_DOT_X - 1, REMINDER_DOT_Y - 1, 4, 4, 0);
+// Missed and snoozed reminders leave dots over whatever feature is on the panel. When one goes, the feature draws itself again.
+void drawReminderDots() {
+  static int shown = 0;
+  int dots = reminderFeature.dotCount();
+  if (dots < shown) {
+    panel->fillRect(REMINDER_DOT_X + REMINDER_DOT_GAP - 1 - shown * REMINDER_DOT_GAP, REMINDER_DOT_Y - 1,
+                    shown * REMINDER_DOT_GAP, 4, 0);
     features[current]->redraw(panel);
   }
-  shown = reminderFeature.missed();
+  shown = dots;
+  reminderFeature.drawDots(panel);
 }
 
 // Timer buttons on the web page: any of them also brings the timer onto the panel
@@ -208,8 +210,6 @@ void checkWebTimer() {
   if (seconds >= 0) timerFeature.setSeconds(seconds);
   if (todo == WEB_TIMER_TOGGLE) timerFeature.startStop();
   if (todo == WEB_TIMER_RESET) timerFeature.reset();
-  if (todo == WEB_TIMER_PLUS) timerFeature.addMinutes(1);
-  if (todo == WEB_TIMER_MINUS) timerFeature.addMinutes(-1);
 }
 
 // Text: the web page sends it, the panel shows it, and flash keeps it for the next power-on
@@ -255,9 +255,10 @@ void checkWebReminders() {
     reminderFeature.setList(list);
     saveReminders();
   }
-  WebReminder todo = webTakeReminder();
-  if (todo == WEB_REMINDER_DISMISS) reminderFeature.dismiss();
-  if (todo == WEB_REMINDER_SNOOZE) reminderFeature.snooze();
+  WebReminderAction todo = webTakeReminderAction();
+  if (todo.what == WEB_REMINDER_DISMISS) reminderFeature.dismiss(todo.id);
+  if (todo.what == WEB_REMINDER_SNOOZE) reminderFeature.snooze(todo.id);
+  if (todo.what == WEB_REMINDER_DISMISS_ALL) reminderFeature.dismissAll();
 }
 
 void checkWeb() {
@@ -303,11 +304,7 @@ void checkWeb() {
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;
-  if (features[current] != &stopwatchFeature) {   // opening it starts it
-    for (int i = 0; i < FEATURE_COUNT; i++)
-      if (features[i] == &stopwatchFeature) startFeature(i);
-    if (todo == WEB_STOPWATCH_TOGGLE) return;
-  }
+  showFeature(&stopwatchFeature);
   if (todo == WEB_STOPWATCH_TOGGLE) stopwatchFeature.startStop();
   if (todo == WEB_STOPWATCH_RESET) stopwatchFeature.reset();
 }
@@ -345,7 +342,7 @@ void setup() {
   else if (!rtcClock.getTime(now)) Serial.println("RTC: no time yet. Type  set YYYY-MM-DD HH:MM:SS  to set it.");
 
   startFeature(START_FEATURE);
-  webBegin(featureLabels, FEATURE_COUNT, &current, themeLabels, THEME_COUNT, &currentTheme);
+  webBegin(modeLabels, MODE_COUNT, &current, themeLabels, THEME_COUNT, &currentTheme);
   webAddTimeZones(zoneLabels, ZONE_COUNT, &currentZone);
 }
 
@@ -357,5 +354,5 @@ void loop() {
   ntpSync.update();
   features[current]->update();
   checkAlerts();
-  drawMissedDot();
+  drawReminderDots();
 }
