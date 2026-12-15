@@ -7,6 +7,7 @@ public:
     void begin(MatrixPanel_I2S_DMA *panel) override;
     void update() override;
     void end() override { panel = nullptr; }
+    void redraw(MatrixPanel_I2S_DMA *) override { shown = UINT32_MAX; }   // begin() would restart it
 
     void startStop();   // for a button: pause, or carry on
     void reset();       // back to 00:00.00, paused

@@ -3,6 +3,8 @@
 //   begin()  when the feature is chosen. Draw on the panel you get; never create your own.
 //   update() called over and over from loop(). Do one small step and return quickly: no delay().
 //   end()    before switching to another feature. Free big buffers here.
+//   redraw() draw the whole panel again, because something was drawn over it. By default: end() and begin().
+//   alerting() true while an alert (TIME UP, a reminder) is on: loop() keeps it on the panel until it's over.
 #pragma once
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 
@@ -12,6 +14,8 @@ public:
   virtual void begin(MatrixPanel_I2S_DMA *panel) = 0;
   virtual void update() = 0;
   virtual void end() {}
+  virtual void redraw(MatrixPanel_I2S_DMA *panel) { end(); begin(panel); }
+  virtual bool alerting() { return false; }
   virtual ~Feature() {}
 
 protected:

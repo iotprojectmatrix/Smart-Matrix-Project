@@ -16,6 +16,7 @@ public:
   void reset();                        // back to the time it was set to, paused
   bool takeTimeUp();                   // call from loop() whatever is on the panel: true once, when it reaches zero
   bool flashing();                     // TIME UP is still flashing (the first TIMER_ALERT_MS after zero)
+  bool alerting() override { return flashing(); }
 
 private:
   uint32_t elapsedMs();
