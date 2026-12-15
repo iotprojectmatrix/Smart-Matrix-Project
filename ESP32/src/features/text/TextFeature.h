@@ -18,6 +18,7 @@ public:
   void setColor(int index);         // one of TEXT_COLORS
   void setSpeed(int index);         // one of TEXT_SPEEDS
   void setScroll(bool always);      // true: scroll even when the text fits
+  void setTop(int row) { areaTop = row; }   // lay out and draw only from this row down
 
 private:
   static const int MAX_LINES = 16;
@@ -41,6 +42,7 @@ private:
   int color = TEXT_DEFAULT_COLOR;
   int speed = TEXT_DEFAULT_SPEED;
   bool alwaysScroll = false;
+  int areaTop = 0;
 
   // Worked out by layout()
   bool scrolling = false;

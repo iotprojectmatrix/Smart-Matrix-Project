@@ -115,7 +115,7 @@ bool TextFeature::wrap(TextSize tryThis, int maxWidth) {
 
   // Each line is 8 font rows tall (the last for g, j, p, q, y). At least 1 empty pixel between lines.
   int rows = 8 * tryThis.y;
-  return lineCount * rows + (lineCount - 1) <= panel->height();
+  return lineCount * rows + (lineCount - 1) <= panel->height() - areaTop;
 }
 
 // The biggest size where the text fits standing still, with the lines as even as they go. False if none fits.
@@ -140,21 +140,21 @@ bool TextFeature::fitStill() {
 }
 
 void TextFeature::layout() {
-  int w = panel->width(), h = panel->height();
+  int w = panel->width(), h = panel->height() - areaTop;
   scrolling = alwaysScroll || !fitStill();
   if (scrolling) {
     size = TEXT_SCROLL_SIZE;
     lineCount = 1;
     lines[0] = {0, length};
     period = max(widthOf(0, length, size) + TEXT_SCROLL_GAP, w);
-    top = (h - 7 * size.y) / 2;   // capitals in the middle
+    top = areaTop + (h - 7 * size.y) / 2;   // capitals in the middle
     Serial.printf("Text: scrolling, %d pixels long\n", widthOf(0, length, size));
   } else {
     int rows = 8 * size.y;
     int gap = lineCount > 1 ? min((int)size.y, (h - lineCount * rows) / (lineCount - 1)) : 0;
     step = rows + gap;
     int height = lineCount * rows + (lineCount - 1) * gap;
-    top = constrain((h - height + size.y) / 2, 0, h - height);   // centre the capitals: the bottom row is for g, j, p, q, y
+    top = areaTop + constrain((h - height + size.y) / 2, 0, h - height);   // centre the capitals: the bottom row is for g, j, p, q, y
     Serial.printf("Text: %d line%s at size %dx%d\n", lineCount, lineCount == 1 ? "" : "s", size.x, size.y);
   }
 }
@@ -188,7 +188,7 @@ void TextFeature::update() {
   if (dirty) {
     dirty = false;
     layout();
-    for (int y = 0; y < panel->height(); y++)   // clear the old text: only rows without new text,
+    for (int y = areaTop; y < panel->height(); y++)   // clear the old text: only rows without new text,
       if (!rowHasText(y)) panel->drawFastHLine(0, y, panel->width(), 0);   // so nothing flickers
     scrollStart = now;
     shownOffset = -1;

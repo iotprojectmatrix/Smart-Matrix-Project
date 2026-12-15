@@ -32,6 +32,13 @@ static std::mutex textLock;
 static WebText text;            // what the form shows
 static bool textSent = false;   // sent from the page, and loop() hasn't taken it yet
 
+// The reminders: kept apart the same way
+static std::mutex reminderLock;
+static ReminderList reminders = {};
+static bool remindersChanged = false;
+static std::atomic<int> pendingReminder(WEB_REMINDER_NONE);
+static const char *const DAY_LETTERS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
+
 static String buttons(const ButtonList &list) {
   String html;
   for (int i = 0; i < list.count; i++) {
@@ -50,6 +57,7 @@ static String escaped(const String &typed) {
     else if (c == '<') html += "&lt;";
     else if (c == '>') html += "&gt;";
     else if (c == '%') html += "&#37;";
+    else if (c == '"') html += "&quot;";
     else html += c;
   }
   return html;
@@ -78,10 +86,69 @@ static String textSpeeds() {
   return html;
 }
 
+// One form for reminder i. i == count: an empty one, to add a reminder.
+static String reminderForm(int i) {
+  bool adding = i == reminders.count;
+  Reminder r = adding ? Reminder{"", 8, 0, 0, REMINDER_DEFAULT_COLOR} : reminders.items[i];
+  char at[8];
+  snprintf(at, sizeof(at), "%02d:%02d", r.hour, r.minute);
+  String html = "<form action=\"/reminder\"><input type=\"hidden\" name=\"i\" value=\"" + String(i) + "\">\n" +
+                "<input name=\"t\" maxlength=\"" + String(REMINDER_TEXT_CHARS) + "\" required placeholder=\"Take pills\" value=\"" +
+                escaped(r.text) + "\"> <input type=\"time\" name=\"at\" required value=\"" + at + "\"><br>\n";
+  for (int d = 0; d < 7; d++)
+    html += "<label><input type=\"checkbox\" name=\"d" + String(d) + "\"" + (r.days >> d & 1 ? " checked" : "") + ">" +
+            DAY_LETTERS[d] + "</label>";
+  html += "<br>\n<select name=\"c\">";
+  for (int c = 0; c < TEXT_RAINBOW; c++)
+    html += "<option value=\"" + String(c) + "\"" + (c == r.color ? " selected" : "") + ">" + TEXT_COLORS[c].name + "</option>";
+  html += "</select>\n";
+  html += adding ? "<button>Add</button>" : "<button>Save</button> <button name=\"del\" value=\"1\">Delete</button>";
+  return html + "</form><br>\n";
+}
+
+static String reminderForms() {
+  std::lock_guard<std::mutex> lock(reminderLock);
+  String html;
+  for (int i = 0; i < reminders.count; i++) html += reminderForm(i);
+  if (reminders.count < REMINDER_MAX) html += reminderForm(reminders.count);
+  return html;
+}
+
+// i = count adds one. No day ticked: it rings once.
+static void editReminder(AsyncWebServerRequest *request) {
+  std::lock_guard<std::mutex> lock(reminderLock);
+  int i = request->getParam("i")->value().toInt();
+  if (i < 0 || i > reminders.count || i == REMINDER_MAX) return;
+  if (request->hasParam("del")) {
+    if (i == reminders.count) return;
+    reminders.count--;
+    memmove(&reminders.items[i], &reminders.items[i + 1], (reminders.count - i) * sizeof(Reminder));
+    remindersChanged = true;
+    return;
+  }
+
+  Reminder r = {};
+  int hour, minute;
+  String typed = request->hasParam("t") ? request->getParam("t")->value() : String();
+  typed.trim();
+  if (typed.length() == 0 || !request->hasParam("at") ||
+      sscanf(request->getParam("at")->value().c_str(), "%d:%d", &hour, &minute) != 2) return;
+  strlcpy(r.text, typed.c_str(), sizeof(r.text));
+  r.hour = constrain(hour, 0, 23);
+  r.minute = constrain(minute, 0, 59);
+  for (int d = 0; d < 7; d++)
+    if (request->hasParam("d" + String(d))) r.days |= 1 << d;
+  if (request->hasParam("c")) r.color = constrain(request->getParam("c")->value().toInt(), 0, TEXT_RAINBOW - 1);
+  reminders.items[i] = r;
+  if (i == reminders.count) reminders.count++;
+  remindersChanged = true;
+}
+
 static String fillPage(const String &name) {
   if (name == "MODES") return buttons(features);
   if (name == "THEMES") return buttons(themes);
   if (name == "ZONES") return buttons(zones);
+  if (name == "REMINDERS") return reminderForms();
   std::lock_guard<std::mutex> lock(textLock);
   if (name == "TEXT") return escaped(text.text);
   if (name == "TEXTCOLORS") return textColors();
@@ -171,6 +238,18 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
+  // /reminder?i=N&t=Take+pills&at=08:00&d1=on&c=5 saves reminder N, &del=1 deletes it. /reminder?do=dismiss|snooze
+  server.on("/reminder", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (request->hasParam("do")) {
+      String what = request->getParam("do")->value();
+      if (what == "dismiss") pendingReminder = WEB_REMINDER_DISMISS;
+      if (what == "snooze") pendingReminder = WEB_REMINDER_SNOOZE;
+    } else if (request->hasParam("i")) {
+      editReminder(request);
+    }
+    request->redirect("/");
+  });
+
   server.onNotFound([](AsyncWebServerRequest *request) { request->send(404, "text/plain", "Not found"); });
   server.begin();
   Serial.println("Web: server started on port 80");
@@ -231,4 +310,21 @@ bool webTakeText(WebText &sent) {
   textSent = false;
   sent = text;
   return true;
+}
+
+void webSetReminders(const ReminderList &list) {
+  std::lock_guard<std::mutex> lock(reminderLock);
+  reminders = list;
+}
+
+bool webTakeReminders(ReminderList &list) {
+  std::lock_guard<std::mutex> lock(reminderLock);
+  if (!remindersChanged) return false;
+  remindersChanged = false;
+  list = reminders;
+  return true;
+}
+
+WebReminder webTakeReminder() {
+  return (WebReminder)pendingReminder.exchange(WEB_REMINDER_NONE);
 }

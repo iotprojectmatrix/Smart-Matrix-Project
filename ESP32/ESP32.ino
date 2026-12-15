@@ -2,7 +2,7 @@
   Smart Matrix Display: firmware for the display's ESP32.
   Sets up the panel and WiFi once, then runs one feature at a time (the contract is in src/Feature.h).
 
-  BOOT button: switch to the next feature.
+  BOOT button: dismiss a reminder, or switch to the next feature.
   Serial Monitor (115200): type  set YYYY-MM-DD HH:MM:SS  to set the RTC clock (local time).
   WiFi: copy SECRETS_template.h to SECRETS.h and fill in your WiFi name and password.
 */
@@ -54,7 +54,7 @@ ClockFeature clockFeature(&rtcClock, themes[0]);
 ImageFeature imageFeature;
 GifFeature gifFeature;
 TextFeature textFeature;
-ReminderFeature reminderFeature;
+ReminderFeature reminderFeature(&rtcClock);
 TimerFeature timerFeature;
 StopwatchFeature stopwatchFeature;
 
@@ -65,8 +65,10 @@ const char *featureLabels[] = {"Clock", "Image", "GIF", "Text",
 const int FEATURE_COUNT = sizeof(features) / sizeof(features[0]);
 const int START_FEATURE = 0;   // the clock
 int current = -1;              // the running feature, -1 before the first one starts
+int alertFrom = -1;            // the feature an alert (TIME UP, a reminder) took the panel from, -1 if none
 
 void startFeature(int index) {
+  alertFrom = -1;   // a feature was chosen: nothing to go back to
   if (current >= 0) features[current]->end();
   current = index;
   panel->clearScreen();
@@ -142,7 +144,7 @@ void checkWiFi() {
   }
 }
 
-// Short press: next feature
+// Short press: dismiss a reminder, or go to the next feature
 void checkBootButton() {
   static bool wasDown = false;
   static uint32_t lastChange = 0;
@@ -150,7 +152,7 @@ void checkBootButton() {
   if (down == wasDown || millis() - lastChange < 50) return;   // no change, or still bouncing
   wasDown = down;
   lastChange = millis();
-  if (down) startFeature((current + 1) % FEATURE_COUNT);
+  if (down && !reminderFeature.dismiss()) startFeature((current + 1) % FEATURE_COUNT);
 }
 
 void setTimeZone(int zone) {
@@ -159,18 +161,38 @@ void setTimeZone(int zone) {
   tzset();
 }
 
-// At zero, TIME UP comes to the front from any feature, flashes, then the panel goes back
-int timeUpFrom = -1;   // the feature TIME UP took the panel from, -1 if none
+// TIME UP and reminders come to the front from any feature. When they're over, the panel goes back.
+void startAlert(Feature *alert) {
+  int from = alertFrom >= 0 ? alertFrom : current;   // an alert over an alert: go back to where the first came from
+  showFeature(alert);
+  if (features[from] != alert) alertFrom = from;
+}
 
-void checkTimeUp() {
-  if (timerFeature.takeTimeUp() && features[current] != &timerFeature) {
-    timeUpFrom = current;
-    showFeature(&timerFeature);
+// Flash keeps the reminders, and the web page shows them
+void saveReminders() {
+  settings.putBytes("reminders", &reminderFeature.list(), sizeof(ReminderList));
+  webSetReminders(reminderFeature.list());
+}
+
+void checkAlerts() {
+  if (timerFeature.takeTimeUp()) startAlert(&timerFeature);
+  if (reminderFeature.tick()) {
+    startAlert(&reminderFeature);
+    saveReminders();   // a "once" reminder is gone now
   }
-  if (timeUpFrom >= 0 && !timerFeature.flashing()) {
-    if (features[current] == &timerFeature) startFeature(timeUpFrom);   // unless someone switched feature meanwhile
-    timeUpFrom = -1;
+  if (alertFrom >= 0 && !features[current]->alerting()) startFeature(alertFrom);
+}
+
+// A missed reminder leaves a dot over whatever feature is on the panel. When it goes, the feature draws itself again.
+void drawMissedDot() {
+  static bool shown = false;
+  if (reminderFeature.missed()) {
+    reminderFeature.drawDot(panel);
+  } else if (shown) {
+    panel->fillRect(REMINDER_DOT_X - 1, REMINDER_DOT_Y - 1, 4, 4, 0);
+    features[current]->redraw(panel);
   }
+  shown = reminderFeature.missed();
 }
 
 // Timer buttons on the web page: any of them also brings the timer onto the panel
@@ -178,7 +200,7 @@ void checkWebTimer() {
   int seconds = webTakeTimerSeconds();
   WebTimer todo = webTakeTimer();
   if (seconds < 0 && todo == WEB_TIMER_NONE) return;
-  timeUpFrom = -1;   // someone is using the timer: keep it on the panel
+  alertFrom = -1;   // someone is using the timer: keep it on the panel
   if (features[current] != &timerFeature) {
     for (int i = 0; i < FEATURE_COUNT; i++)
       if (features[i] == &timerFeature) startFeature(i);
@@ -220,6 +242,24 @@ void checkWebText() {
   Serial.printf("Text: \"%s\"\n", text.text.c_str());
 }
 
+void loadReminders() {
+  ReminderList list = {};
+  settings.getBytes("reminders", &list, sizeof(list));
+  reminderFeature.setList(list);
+  webSetReminders(list);
+}
+
+void checkWebReminders() {
+  ReminderList list;
+  if (webTakeReminders(list)) {
+    reminderFeature.setList(list);
+    saveReminders();
+  }
+  WebReminder todo = webTakeReminder();
+  if (todo == WEB_REMINDER_DISMISS) reminderFeature.dismiss();
+  if (todo == WEB_REMINDER_SNOOZE) reminderFeature.snooze();
+}
+
 void checkWeb() {
   webUpdate();
   int zone = webTakeTimeZone();
@@ -259,6 +299,7 @@ void checkWeb() {
 
   checkWebTimer();
   checkWebText();
+  checkWebReminders();
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;
@@ -296,6 +337,7 @@ void setup() {
   settings.begin("matrix");
   setTimeZone(constrain(settings.getInt("zone", 0), 0, ZONE_COUNT - 1));   // local time for every clock source
   loadText();   // the text last sent from the web page
+  loadReminders();
   setupWiFi();
   ntpSync.begin(zoneRules[currentZone]);
   struct tm now;
@@ -314,5 +356,6 @@ void loop() {
   checkWeb();
   ntpSync.update();
   features[current]->update();
-  checkTimeUp();
+  checkAlerts();
+  drawMissedDot();
 }

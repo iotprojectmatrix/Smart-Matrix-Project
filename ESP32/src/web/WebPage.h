@@ -44,6 +44,14 @@ Scroll speed: %TEXTSPEEDS%<br>
 <p><small>Short text is shown big and still, long text scrolls. Enter starts a new line.
 Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 
+<h2>Reminders</h2>
+<form action="/reminder">
+<button name="do" value="dismiss">Dismiss</button>
+<button name="do" value="snooze">Snooze 5 min</button>
+</form>
+%REMINDERS%
+<p><small>Tick no day to ring once.</small></p>
+
 <h2>Timer</h2>
 <form action="/timer">
 <button name="sec" value="10">10 sec (test)</button>
