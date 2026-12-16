@@ -12,11 +12,16 @@ struct WebReminderAction {
   uint16_t id = 0;   // which ReminderAlert
 };
 
+enum WebMedia { WEB_IMAGE, WEB_GIF };
 enum WebImage { WEB_IMAGE_NONE, WEB_IMAGE_SHOW, WEB_IMAGE_DELETE, WEB_IMAGE_SAVE };
 struct WebImageAction {
   WebImage what = WEB_IMAGE_NONE;
+  WebMedia kind = WEB_IMAGE;
   String name;
-  uint8_t *pixels = nullptr;   // WEB_IMAGE_SAVE: ImageStore::BYTES from malloc(), for the taker to free()
+  uint8_t *data = nullptr;   // WEB_IMAGE_SAVE: len bytes of the file from malloc(), for the taker to free()
+  size_t at = 0;             // where they go in the file
+  size_t len = 0;
+  bool last = true;          // the file is complete with them
 };
 
 // The text form on the web page
@@ -44,5 +49,5 @@ void webSetReminders(const ReminderList &list);   // what the reminder forms sho
 bool webTakeReminders(ReminderList &list);        // true once for each change made on the page
 void webSetReminderAlerts(const ReminderAlert *alerts, int count);   // ringing, missed and snoozed, with their buttons
 WebReminderAction webTakeReminderAction();
-void webSetImages(const std::vector<String> &names, const String &shown);
+void webSetImages(WebMedia kind, const std::vector<String> &names, const String &shown);
 WebImageAction webTakeImageAction();
