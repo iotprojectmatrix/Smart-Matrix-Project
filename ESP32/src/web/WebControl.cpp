@@ -48,6 +48,8 @@ struct MediaList {
 static MediaList media[2];   // WEB_IMAGE, WEB_GIF
 static WebImageAction imageAction;
 static WebImageAction upload;   // the last piece taken, so the next one follows it
+static WebSlideshow slideshow;
+static bool slideshowSent = false;
 static const size_t UPLOAD_PIECE = 16384;
 
 static const char *const DAY_LETTERS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
@@ -215,6 +217,19 @@ static String imageFull(WebMedia kind) {
   return media[kind].names.size() >= ImageStore::MAX_IMAGES ? " disabled" : "";
 }
 
+static String slideshowField(const String &name) {
+  std::lock_guard<std::mutex> lock(imageLock);
+  if (name == "SLIDEON") return slideshow.on ? " checked" : "";
+  if (name == "SLIDESEC") return String(slideshow.seconds);
+  String html;
+  for (const String &n : media[WEB_IMAGE].names) {
+    String e = escaped(n);
+    html += "<label><input type=\"checkbox\" name=\"p\" value=\"" + e + "\"" +
+            (slideshow.picks.indexOf("/" + n + "/") >= 0 ? " checked" : "") + ">" + e + "</label> ";
+  }
+  return html.length() ? html + "<br>\n" : html;
+}
+
 // /image?show=cat  /image?del=cat  POST /image?name=cat&at=0 with the file as the body, in pieces, &more=1 on all but
 // the last. /gif the same.
 static void serveImages(const char *path, WebMedia kind) {
@@ -260,6 +275,7 @@ static String fillPage(const String &name) {
   if (name == "IMAGEFULL") return imageFull(WEB_IMAGE);
   if (name == "GIFS") return imageList(WEB_GIF);
   if (name == "GIFFULL") return imageFull(WEB_GIF);
+  if (name.startsWith("SLIDE")) return slideshowField(name);
   std::lock_guard<std::mutex> lock(textLock);
   if (name == "TEXT") return escaped(text.text);
   if (name == "TEXTCOLORS") return textColors();
@@ -367,6 +383,22 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
   serveImages("/image", WEB_IMAGE);
   serveImages("/gif", WEB_GIF);
 
+  // /slideshow?on=1&sec=5&p=cat&p=dog
+  server.on("/slideshow", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (request->hasParam("sec")) {
+      std::lock_guard<std::mutex> lock(imageLock);
+      slideshow.on = request->hasParam("on");
+      slideshow.seconds = constrain(request->getParam("sec")->value().toInt(), 1, 600);
+      slideshow.picks = "/";
+      for (size_t i = 0; i < request->params(); i++) {
+        const AsyncWebParameter *p = request->getParam(i);
+        if (p->name() == "p" && ImageStore::validName(p->value())) slideshow.picks += p->value() + "/";
+      }
+      slideshowSent = true;
+    }
+    request->redirect("/");
+  });
+
   server.onNotFound([](AsyncWebServerRequest *request) { request->send(404, "text/plain", "Not found"); });
   server.begin();
   Serial.println("Web: server started on port 80");
@@ -465,4 +497,17 @@ WebImageAction webTakeImageAction() {
   WebImageAction todo = imageAction;
   imageAction = {};
   return todo;
+}
+
+void webSetSlideshow(const WebSlideshow &newSlideshow) {
+  std::lock_guard<std::mutex> lock(imageLock);
+  slideshow = newSlideshow;
+}
+
+bool webTakeSlideshow(WebSlideshow &sent) {
+  std::lock_guard<std::mutex> lock(imageLock);
+  if (!slideshowSent) return false;
+  slideshowSent = false;
+  sent = slideshow;
+  return true;
 }
