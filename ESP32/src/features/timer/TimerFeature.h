@@ -11,7 +11,6 @@ public:
   void end() override { panel = nullptr; }
 
   void setSeconds(uint32_t seconds);   // new time, paused, ready to start
-  void addMinutes(int minutes);        // +1 / -1 min, also while running
   void startStop();                    // start, pause, or carry on. After TIME UP: start again
   void reset();                        // back to the time it was set to, paused
   bool takeTimeUp();                   // call from loop() whatever is on the panel: true once, when it reaches zero
@@ -32,8 +31,7 @@ private:
   uint16_t tint();    // background
 
   MatrixPanel_I2S_DMA *panel = nullptr;
-  uint32_t chosenMs = 0;      // the time it was set to
-  uint32_t durationMs = 0;    // this run: the time it was set to, +/- minutes
+  uint32_t durationMs = 0;    // the time it was set to
   bool running = false;
   bool done = false;          // reached zero: showing TIME UP
   bool timeUpNews = false;    // reached zero, and loop() hasn't been told yet
@@ -43,6 +41,7 @@ private:
 
   bool dirty = true;                 // repaint everything on the next update()
   uint32_t shownSeconds = UINT32_MAX;
+  uint32_t shownHours = UINT32_MAX;
   int ringShown = 0;                 // edge pixels lit now
   bool flashOn = false;
   uint32_t flashAt = 0;              // millis() of the last flash change

@@ -9,7 +9,7 @@ constexpr uint16_t timerRgb(uint8_t r, uint8_t g, uint8_t b) {
 
 const uint32_t TIMER_MS_PER_SECOND = 1000;
 const uint32_t TIMER_DEFAULT_SECONDS = 5 * 60;      // what it shows when first opened
-const uint32_t TIMER_MAX_SECONDS = 99 * 60 + 59;    // MM:SS can show at most 99:59
+const uint32_t TIMER_MAX_SECONDS = 10 * 3600 - 1;   // "of 9:59:59" is as wide as fits
 const uint32_t TIMER_FLASH_MS = 500;                // TIME UP flashes on and off this often
 const uint32_t TIMER_ALERT_MS = 5000;               // for this long, then it stays on without flashing
 
@@ -20,6 +20,9 @@ const int TIMER_CHAR_H = 8;
 const char *const TIMER_TITLE = "TIMER";
 const int TIMER_TITLE_Y = 4;
 const int TIMER_TITLE_SIZE = 1;
+
+const int TIMER_HOURS_Y = 14;     // "1h" over the time, blank in the last hour
+const int TIMER_HOURS_SIZE = 1;
 
 const int TIMER_TIME_Y = 24;      // MM:SS
 const int TIMER_TIME_SIZE = 2;    // 12x16 pixels per character

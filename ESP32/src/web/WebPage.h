@@ -45,10 +45,6 @@ Scroll speed: %TEXTSPEEDS%<br>
 Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 
 <h2>Reminders</h2>
-<form action="/reminder">
-<button name="do" value="dismiss">Dismiss</button>
-<button name="do" value="snooze">Snooze 5 min</button>
-</form>
 %REMINDERS%
 <p><small>Tick no day to ring once.</small></p>
 
@@ -59,14 +55,14 @@ Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 <button name="sec" value="300">5 min</button>
 <button name="sec" value="600">10 min</button>
 <button name="sec" value="1500">25 min</button>
+<button name="sec" value="3600">1 hour</button>
 </form>
 <form action="/timer">
-<input type="number" name="min" min="1" max="99" placeholder="minutes">
+<input type="number" name="h" min="0" max="9" placeholder="hours" style="width:5em">
+<input type="number" name="min" min="0" max="599" placeholder="minutes" style="width:6em">
 <button>Set</button>
 </form>
 <form action="/timer">
-<button name="do" value="minus">-1 min</button>
-<button name="do" value="plus">+1 min</button>
 <button name="do" value="toggle">Start / pause</button>
 <button name="do" value="reset">Reset</button>
 </form>

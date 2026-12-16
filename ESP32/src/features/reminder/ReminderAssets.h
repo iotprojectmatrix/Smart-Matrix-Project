@@ -19,10 +19,22 @@ struct ReminderList {
   Reminder items[REMINDER_MAX];
 };
 
+// One that rang and isn't over yet: on the panel, missed, or snoozed. The web page names it by id.
+enum ReminderState : uint8_t { REMINDER_RINGING, REMINDER_MISSED, REMINDER_SNOOZED };
+struct ReminderAlert {
+  Reminder reminder;
+  uint16_t id;
+  ReminderState state;
+  uint8_t untilHour, untilMinute;   // snoozed: when it rings again
+  uint32_t since;                   // millis(): on the panel since, or snoozed since
+};
+
 const uint8_t REMINDER_DEFAULT_COLOR = 5;          // Cyan: amber looks too much like Mario's "?" blocks
 const uint32_t REMINDER_RING_MS = 30000;           // nobody answered: back to the feature it came from, and the dot stays
 const uint32_t REMINDER_SNOOZE_MS = 5 * 60000;
 const uint32_t REMINDER_BLINK_MS = 500;            // the bell blinks while it rings
+const uint32_t REMINDER_CONFIRM_MS = 1500;         // "Snoozed 5 min" on the panel
+const char *const REMINDER_SNOOZED_TEXT = "Snoozed\n5 min";
 
 const int REMINDER_TEXT_TOP = 14;   // the text is laid out below the bell, like the text feature does
 
@@ -43,8 +55,12 @@ const uint8_t REMINDER_BELL[] = {
   0b00001110, 0b00000000,
 };
 
-// A missed reminder: a 2x2 dot in its color with a black border, pulsing, over every feature
+// One dot per missed or snoozed reminder, over every feature: 2x2 in its color with a black border.
+// Missed ones pulse, snoozed ones stay dim. The first at REMINDER_DOT_X, the next ones to its left.
+const int REMINDER_DOTS = 3;
 const int REMINDER_DOT_X = 60;
 const int REMINDER_DOT_Y = 2;
+const int REMINDER_DOT_GAP = 4;
 const uint32_t REMINDER_PULSE_MS = 1600;   // dim, bright, dim again
 const int REMINDER_PULSE_MIN = 64;         // the dimmest, of 255
+const int REMINDER_SNOOZED_LEVEL = 110;    // a snoozed one, of 255: steady

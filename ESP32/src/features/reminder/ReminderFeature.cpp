@@ -14,107 +14,161 @@ void ReminderFeature::end() {
 
 void ReminderFeature::setList(const ReminderList &list) {
   reminders = list;
-  dirty = true;
 }
 
 // Reads the clock once a minute, just after the minute starts, so each minute is checked exactly once
-bool ReminderFeature::tick() {
-  if (ringing && millis() - rangAt >= REMINDER_RING_MS) {
-    ringing = false;
-    missedColor = alert.color;
-    dirty = true;
-    Serial.printf("Reminder: missed \"%s\"\n", alert.text);
-  }
-  if (snoozing && millis() - snoozedAt >= REMINDER_SNOOZE_MS) {
-    snoozing = false;
-    ring(snoozed);
-    return true;
-  }
+void ReminderFeature::tick() {
+  uint32_t ms = millis();
+  if (confirming && ms - confirmedAt >= REMINDER_CONFIRM_MS) confirming = false;
+  if (shown >= 0 && ms - pending[shown].since >= REMINDER_RING_MS) show(-1);
+  for (int i = 0; i < count; i++)
+    if (pending[i].state == REMINDER_SNOOZED && ms - pending[i].since >= REMINDER_SNOOZE_MS) {
+      Reminder again = pending[i].reminder;
+      ring(again);
+      break;
+    }
 
-  if (millis() - checkedAt < waitMs) return false;
-  checkedAt = millis();
+  if (ms - checkedAt < waitMs) return;
+  checkedAt = ms;
   struct tm t;
   if (!clock->getTime(t)) {
     waitMs = 1000;
-    return false;
+    return;
   }
   waitMs = (60 - t.tm_sec) * 1000;
   int minute = t.tm_yday * 1440 + t.tm_hour * 60 + t.tm_min;
-  if (minute == checkedMinute) return false;   // millis() ran a little ahead of the clock: try again in a second
+  if (minute == checkedMinute) return;   // millis() ran a little ahead of the clock: try again in a second
   checkedMinute = minute;
-  now = t;
 
-  bool rang = false;
   for (int i = 0; i < reminders.count; i++) {
     Reminder &r = reminders.items[i];
     if (r.hour != t.tm_hour || r.minute != t.tm_min || (r.days && !(r.days >> t.tm_wday & 1))) continue;
     ring(r);
-    rang = true;
     if (r.days) continue;
     reminders.count--;   // a "once" reminder is done
     memmove(&r, &r + 1, (reminders.count - i) * sizeof(Reminder));
     i--;
+    listChanged = true;
   }
-  return rang;
 }
 
+// A reminder that is still missed or snoozed from before is replaced by this ring
 void ReminderFeature::ring(const Reminder &reminder) {
-  if (ringing) missedColor = alert.color;   // the one before it is still unanswered
-  alert = reminder;
-  ringing = true;
-  rangAt = millis();
-  dirty = true;
-  Serial.printf("Reminder: \"%s\"\n", alert.text);
+  for (int i = 0; i < count; i++)
+    if (!memcmp(&pending[i].reminder, &reminder, sizeof(Reminder))) remove(i--);
+  if (count == REMINDER_MAX) remove(0);
+  pending[count] = {reminder, nextId++, REMINDER_RINGING, 0, 0, 0};
+  Serial.printf("Reminder: \"%s\"\n", reminder.text);
+  show(count++);
 }
 
-bool ReminderFeature::dismiss() {
-  if (!ringing && !missed()) return false;
-  ringing = false;
-  missedColor = -1;
-  dirty = true;
-  return true;
-}
-
-void ReminderFeature::snooze() {
-  if (!dismiss()) return;
-  snoozed = alert;
-  snoozing = true;
-  snoozedAt = millis();
-}
-
-int ReminderFeature::minutesUntil(const Reminder &r) {
-  int at = r.hour * 60 + r.minute - (now.tm_hour * 60 + now.tm_min);
-  int day = 0;
-  while (at + day * 1440 <= 0 || (r.days && !(r.days >> (now.tm_wday + day) % 7 & 1))) day++;
-  return at + day * 1440;
-}
-
-// Ringing: its text. Otherwise the next one to ring, with its time.
-void ReminderFeature::showText() {
-  int index = REMINDER_DEFAULT_COLOR;
-  if (ringing) {
-    text.setText(alert.text);
-    index = alert.color;
-  } else if (reminders.count == 0) {
-    text.setText("No reminders");
-  } else {
-    const Reminder *next = &reminders.items[0];
-    for (int i = 1; i < reminders.count; i++)
-      if (minutesUntil(reminders.items[i]) < minutesUntil(*next)) next = &reminders.items[i];
-    char line[sizeof(next->text) + 8];
-    snprintf(line, sizeof(line), "%02d:%02d\n%s", next->hour, next->minute, next->text);
-    text.setText(line);
-    index = next->color;
+// i = -1: nothing. One still ringing on the panel was missed.
+void ReminderFeature::show(int i) {
+  if (shown >= 0 && pending[shown].state == REMINDER_RINGING) {
+    pending[shown].state = REMINDER_MISSED;
+    Serial.printf("Reminder: missed \"%s\"\n", pending[shown].reminder.text);
   }
-  text.setColor(index);
-  color = panel->color565(TEXT_COLORS[index].r, TEXT_COLORS[index].g, TEXT_COLORS[index].b);
+  shown = i;
+  if (i >= 0) {
+    pending[i].since = millis();
+    confirming = false;
+    wantsPanel = true;
+  }
+  changed();
+}
+
+void ReminderFeature::showFirstMissed() {
+  for (int i = 0; i < count; i++)
+    if (pending[i].state == REMINDER_MISSED) return show(i);
+}
+
+void ReminderFeature::remove(int i) {
+  count--;
+  memmove(&pending[i], &pending[i + 1], (count - i) * sizeof(ReminderAlert));
+  if (shown == i) shown = -1;
+  else if (shown > i) shown--;
+  changed();
+}
+
+int ReminderFeature::find(uint16_t id) {
+  for (int i = 0; i < count; i++)
+    if (pending[i].id == id) return i;
+  return -1;   // already gone: the web page was old
+}
+
+bool ReminderFeature::takeShow() {
+  bool news = wantsPanel;
+  wantsPanel = false;
+  return news;
+}
+
+bool ReminderFeature::takeListChanged() {
+  bool news = listChanged;
+  listChanged = false;
+  return news;
+}
+
+bool ReminderFeature::takeAlertsChanged() {
+  bool news = alertsChanged;
+  alertsChanged = false;
+  return news;
+}
+
+bool ReminderFeature::boot() {
+  if (panel && shown >= 0) {
+    dismiss(pending[shown].id);
+    return true;
+  }
+  int before = shown;
+  showFirstMissed();
+  return shown != before;
+}
+
+void ReminderFeature::dismiss(uint16_t id) {
+  int i = find(id);
+  if (i < 0) return;
+  bool wasShown = i == shown;
+  remove(i);
+  if (wasShown) showFirstMissed();
+}
+
+void ReminderFeature::dismissAll() {
+  count = 0;
+  shown = -1;
+  changed();
+}
+
+void ReminderFeature::snooze(uint16_t id) {
+  int i = find(id);
+  if (i < 0) return;
+  ReminderAlert &a = pending[i];
+  if (i == shown) {
+    shown = -1;
+    confirming = true;
+    confirmedAt = millis();
+    confirmColor = a.reminder.color;
+  }
+  struct tm t = {};
+  clock->getTime(t);
+  int until = (t.tm_hour * 60 + t.tm_min + (t.tm_sec * 1000 + REMINDER_SNOOZE_MS) / 60000) % 1440;
+  a.state = REMINDER_SNOOZED;
+  a.since = millis();
+  a.untilHour = until / 60;
+  a.untilMinute = until % 60;
+  changed();
+  Serial.printf("Reminder: snoozed \"%s\" until %02d:%02d\n", a.reminder.text, a.untilHour, a.untilMinute);
 }
 
 void ReminderFeature::update() {
-  bool bell = !ringing || (millis() - rangAt) / REMINDER_BLINK_MS % 2 == 0;
+  if (shown < 0 && !confirming) return;   // over: loop() takes the panel back
+  bool bell = shown < 0 || pending[shown].state != REMINDER_RINGING ||
+              (millis() - pending[shown].since) / REMINDER_BLINK_MS % 2 == 0;
   if (dirty) {
     dirty = false;
-    showText();
+    int index = shown < 0 ? confirmColor : pending[shown].reminder.color;
+    text.setText(shown < 0 ? REMINDER_SNOOZED_TEXT : pending[shown].reminder.text);
+    text.setColor(index);
+    color = panel->color565(TEXT_COLORS[index].r, TEXT_COLORS[index].g, TEXT_COLORS[index].b);
     panel->fillRect(0, 0, panel->width(), REMINDER_TEXT_TOP, 0);
     bellShown = !bell;
   }
@@ -126,11 +180,24 @@ void ReminderFeature::update() {
   text.update();
 }
 
-void ReminderFeature::drawDot(MatrixPanel_I2S_DMA *panel) {
+int ReminderFeature::dotCount() {
+  int dots = 0;
+  for (int i = 0; i < count; i++) dots += dotted(i);
+  return min(dots, REMINDER_DOTS);
+}
+
+// Oldest on the right
+void ReminderFeature::drawDots(MatrixPanel_I2S_DMA *panel) {
   uint32_t half = REMINDER_PULSE_MS / 2;
   uint32_t t = millis() % REMINDER_PULSE_MS;
-  int level = REMINDER_PULSE_MIN + (255 - REMINDER_PULSE_MIN) * (t < half ? t : REMINDER_PULSE_MS - t) / half;
-  const TextColor &c = TEXT_COLORS[missedColor];
-  panel->drawRect(REMINDER_DOT_X - 1, REMINDER_DOT_Y - 1, 4, 4, 0);
-  panel->fillRect(REMINDER_DOT_X, REMINDER_DOT_Y, 2, 2, panel->color565(c.r * level / 255, c.g * level / 255, c.b * level / 255));
+  int pulse = REMINDER_PULSE_MIN + (255 - REMINDER_PULSE_MIN) * (t < half ? t : REMINDER_PULSE_MS - t) / half;
+  int x = REMINDER_DOT_X;
+  for (int i = 0; i < count && x > REMINDER_DOT_X - REMINDER_DOTS * REMINDER_DOT_GAP; i++) {
+    if (!dotted(i)) continue;
+    int level = pending[i].state == REMINDER_MISSED ? pulse : REMINDER_SNOOZED_LEVEL;
+    const TextColor &c = TEXT_COLORS[pending[i].reminder.color];
+    panel->drawRect(x - 1, REMINDER_DOT_Y - 1, 4, 4, 0);
+    panel->fillRect(x, REMINDER_DOT_Y, 2, 2, panel->color565(c.r * level / 255, c.g * level / 255, c.b * level / 255));
+    x -= REMINDER_DOT_GAP;
+  }
 }

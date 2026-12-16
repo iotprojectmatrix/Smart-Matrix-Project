@@ -53,18 +53,23 @@ const float PLANET_R = 8.6f;
 const float RING_RX = 16, RING_RY = 4.5f;
 const int DATE_Y = 3;
 const int TIME_Y = 17;
-const int DIGIT_X[4] = {4, 16, 40, 52};
-const int COLON_X = 32;
+const int DIGIT_X[4] = {3, 15, 39, 51};   // with the outline: columns 2-61, the middle of the panel
+const int COLON_X = 31;
 const int COLON_Y[2] = {21, 25};
 
 const int TURN_MS = 12000;
 const int LIGHT_UP_MS = 300;
 const int SPARKS_PER_DIGIT = 10;
 const int SPARK_LIFE_MS = 700;
-const int COMET_MS = 800;
-const float COMET_VX = -0.08f;
-const float COMET_VY = 0.025f;
-const int COMET_TAIL = 12;
+// Comets at night: each one picks its own start, angle, speed, tail and life, flies left or right,
+// lights up quickly and fades out slowly
+const int COMET_COUNT = 3;                                   // at once, at most
+const int COMET_GAP_MIN_MS = 1500, COMET_GAP_MAX_MS = 6000;  // from one to the next
+const int COMET_LIFE_MIN_MS = 1400, COMET_LIFE_MAX_MS = 2600;
+const int COMET_FADE_IN_PCT = 12;                            // of its life, then it fades out for the rest
+const int COMET_SPEED_MIN = 45, COMET_SPEED_MAX = 110;       // px per second
+const int COMET_ANGLE_MIN = 8, COMET_ANGLE_MAX = 35;         // degrees below the horizon
+const int COMET_TAIL_MIN = 8, COMET_TAIL_MAX = 16;           // px
 
 const uint8_t STARS[][3] = {
     {41, 12, 0}, {50, 36, 0}, {9, 12, 0}, {46, 41, 0}, {27, 46, 0}, {11, 55, 0}, {53, 13, 0},

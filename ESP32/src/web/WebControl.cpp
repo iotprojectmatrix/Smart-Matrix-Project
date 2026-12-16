@@ -36,7 +36,9 @@ static bool textSent = false;   // sent from the page, and loop() hasn't taken i
 static std::mutex reminderLock;
 static ReminderList reminders = {};
 static bool remindersChanged = false;
-static std::atomic<int> pendingReminder(WEB_REMINDER_NONE);
+static ReminderAlert alerts[REMINDER_MAX];
+static int alertCount = 0;
+static WebReminderAction reminderAction;
 static const char *const DAY_LETTERS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 
 static String buttons(const ButtonList &list) {
@@ -106,9 +108,26 @@ static String reminderForm(int i) {
   return html + "</form><br>\n";
 }
 
+// One line per ringing, missed or snoozed reminder, with its own buttons
+static String reminderAlert(const ReminderAlert &a) {
+  const TextColor &c = TEXT_COLORS[a.reminder.color];
+  char line[64];
+  if (a.state == REMINDER_SNOOZED) snprintf(line, sizeof(line), "snoozed until %02d:%02d", a.untilHour, a.untilMinute);
+  else snprintf(line, sizeof(line), "%02d:%02d, %s", a.reminder.hour, a.reminder.minute,
+                a.state == REMINDER_RINGING ? "ringing now" : "missed");
+  String html = "<form action=\"/reminder\"><input type=\"hidden\" name=\"id\" value=\"" + String(a.id) + "\">" +
+                "<span style=\"color:rgb(" + String(c.r) + "," + String(c.g) + "," + String(c.b) + ")\">&#9679;</span> <b>" +
+                escaped(a.reminder.text) + "</b> " + line + " <button name=\"do\" value=\"dismiss\">Dismiss</button>";
+  if (a.state != REMINDER_SNOOZED) html += " <button name=\"do\" value=\"snooze\">Snooze 5 min</button>";
+  return html + "</form>\n";
+}
+
 static String reminderForms() {
   std::lock_guard<std::mutex> lock(reminderLock);
   String html;
+  for (int i = 0; i < alertCount; i++) html += reminderAlert(alerts[i]);
+  if (alertCount > 1) html += "<form action=\"/reminder\"><button name=\"do\" value=\"dismiss-all\">Dismiss all</button></form>\n";
+  if (alertCount > 0) html += "<br>\n";
   for (int i = 0; i < reminders.count; i++) html += reminderForm(i);
   if (reminders.count < REMINDER_MAX) html += reminderForm(reminders.count);
   return html;
@@ -204,21 +223,20 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
-  // /timer?do=toggle|reset|plus|minus   /timer?sec=N (presets)   /timer?min=N (the box)
+  // /timer?do=toggle|reset   /timer?sec=N (presets)   /timer?h=H&min=M (the boxes)
   server.on("/timer", HTTP_GET, [](AsyncWebServerRequest *request) {
     int seconds = -1;
     if (request->hasParam("sec")) seconds = request->getParam("sec")->value().toInt();
     else if (request->hasParam("min")) {
+      long hours = request->hasParam("h") ? request->getParam("h")->value().toInt() : 0;
       long minutes = request->getParam("min")->value().toInt();
-      if (minutes >= 1 && minutes <= 99) seconds = minutes * 60;   // check first: a huge number * 60 overflows
+      if (hours >= 0 && hours <= 9 && minutes >= 0 && minutes <= 599) seconds = (hours * 60 + minutes) * 60;
     }
     if (seconds > 0) pendingTimerSeconds = seconds;   // 0 or junk: ignored
     if (request->hasParam("do")) {
       String what = request->getParam("do")->value();
       if (what == "toggle") pendingTimer = WEB_TIMER_TOGGLE;
       if (what == "reset") pendingTimer = WEB_TIMER_RESET;
-      if (what == "plus") pendingTimer = WEB_TIMER_PLUS;
-      if (what == "minus") pendingTimer = WEB_TIMER_MINUS;
     }
     request->redirect("/");
   });
@@ -238,12 +256,16 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
-  // /reminder?i=N&t=Take+pills&at=08:00&d1=on&c=5 saves reminder N, &del=1 deletes it. /reminder?do=dismiss|snooze
+  // /reminder?i=N&t=Take+pills&at=08:00&d1=on&c=5 saves reminder N, &del=1 deletes it.
+  // /reminder?do=dismiss|snooze&id=N for one that rang, /reminder?do=dismiss-all
   server.on("/reminder", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (request->hasParam("do")) {
+      std::lock_guard<std::mutex> lock(reminderLock);
       String what = request->getParam("do")->value();
-      if (what == "dismiss") pendingReminder = WEB_REMINDER_DISMISS;
-      if (what == "snooze") pendingReminder = WEB_REMINDER_SNOOZE;
+      reminderAction.id = request->hasParam("id") ? request->getParam("id")->value().toInt() : 0;
+      if (what == "dismiss") reminderAction.what = WEB_REMINDER_DISMISS;
+      if (what == "snooze") reminderAction.what = WEB_REMINDER_SNOOZE;
+      if (what == "dismiss-all") reminderAction.what = WEB_REMINDER_DISMISS_ALL;
     } else if (request->hasParam("i")) {
       editReminder(request);
     }
@@ -325,6 +347,15 @@ bool webTakeReminders(ReminderList &list) {
   return true;
 }
 
-WebReminder webTakeReminder() {
-  return (WebReminder)pendingReminder.exchange(WEB_REMINDER_NONE);
+void webSetReminderAlerts(const ReminderAlert *list, int count) {
+  std::lock_guard<std::mutex> lock(reminderLock);
+  memcpy(alerts, list, count * sizeof(ReminderAlert));
+  alertCount = count;
+}
+
+WebReminderAction webTakeReminderAction() {
+  std::lock_guard<std::mutex> lock(reminderLock);
+  WebReminderAction todo = reminderAction;
+  reminderAction = {};
+  return todo;
 }

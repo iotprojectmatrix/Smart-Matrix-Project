@@ -42,8 +42,8 @@ void SpaceTheme::begin(MatrixPanel_I2S_DMA *panel) {
     lastFrame = 0;
     digits[0] = '\0';
     for (Spark &s : sparks) s.alive = false;
-    cometFlying = false;
-    nextComet = millis() + 3000;
+    for (Comet &c : comets) c.alive = false;
+    nextComet = millis() + COMET_GAP_MIN_MS;
 }
 
 void SpaceTheme::end(MatrixPanel_I2S_DMA *panel) {
@@ -78,7 +78,7 @@ void SpaceTheme::update(MatrixPanel_I2S_DMA *panel, const struct tm &now) {
     // every pixel once with its final colour
     memcpy(frame->getBuffer(), background, W * H * 2);
     drawStars(ms);
-    drawShootingStar(ms);
+    drawComets(ms);
     drawPlanet(ms);
     drawDate(now);
     drawTime(now, ms);
@@ -138,34 +138,42 @@ void SpaceTheme::drawStars(uint32_t ms) {
     }
 }
 
-// At night, every 6 to 15 seconds, a shooting star comes in at the top right and fades out
-void SpaceTheme::drawShootingStar(uint32_t ms) {
-    if (!cometFlying) {
-        if (!cometRequested && (nightLevel < FADE_STEPS || (int32_t)(ms - nextComet) < 0)) return;
+// At night a comet every COMET_GAP_MIN_MS to COMET_GAP_MAX_MS, up to COMET_COUNT at once
+void SpaceTheme::drawComets(uint32_t ms) {
+    if (cometRequested || (nightLevel == FADE_STEPS && (int32_t)(ms - nextComet) >= 0)) {
         cometRequested = false;
-        cometFlying = true;
-        cometStart = ms;
-        cometX = random(60, 72);
-        cometY = random(0, 4);
+        nextComet = ms + random(COMET_GAP_MIN_MS, COMET_GAP_MAX_MS);
+        launchComet(ms);
     }
-    uint32_t age = ms - cometStart;
-    if (age > COMET_MS) {
-        cometFlying = false;
-        nextComet = ms + random(6000, 15000);
+    for (Comet &c : comets) {
+        if (!c.alive) continue;
+        uint32_t age = ms - c.born;
+        if (age >= c.life) {
+            c.alive = false;
+            continue;
+        }
+        uint32_t in = c.life * COMET_FADE_IN_PCT / 100;
+        int fade = age < in ? 100 * age / in : 100 * (c.life - age) / (c.life - in);
+        float headX = c.x + age * c.vx;
+        float headY = c.y + age * c.vy;
+        float length = sqrtf(c.vx * c.vx + c.vy * c.vy);
+        for (int t = 0; t < c.tail; t++)
+            addLight(roundf(headX - t * c.vx / length), roundf(headY - t * c.vy / length), WHITE,
+                     fade * (c.tail - t) / c.tail);
+    }
+}
+
+// Anywhere in the upper part of the sky, going down to the left or to the right
+void SpaceTheme::launchComet(uint32_t ms) {
+    for (Comet &c : comets) {
+        if (c.alive) continue;
+        float angle = random(COMET_ANGLE_MIN, COMET_ANGLE_MAX + 1) * 0.01745f;
+        float speed = random(COMET_SPEED_MIN, COMET_SPEED_MAX + 1) / 1000.0f;
+        float x = random(24, 72);
+        bool right = random(2);
+        c = {right ? W - 1 - x : x, (float)random(-4, 40), (right ? 1 : -1) * cosf(angle) * speed, sinf(angle) * speed,
+             ms, (uint16_t)random(COMET_LIFE_MIN_MS, COMET_LIFE_MAX_MS + 1), (uint8_t)random(COMET_TAIL_MIN, COMET_TAIL_MAX + 1), true};
         return;
-    }
-
-    // drawing logic
-    int fade = 100;
-    if (age > COMET_MS * 6 / 10) fade = 100 * (COMET_MS - age) / (COMET_MS * 4 / 10);
-
-    float headX = cometX + age * COMET_VX;
-    float headY = cometY + age * COMET_VY;
-    float length = sqrtf(COMET_VX * COMET_VX + COMET_VY * COMET_VY);
-    for (int t = 0; t < COMET_TAIL; t++) {
-        int x = roundf(headX - t * COMET_VX / length);
-        int y = roundf(headY - t * COMET_VY / length);
-        addLight(x, y, WHITE, fade * (COMET_TAIL - t) / COMET_TAIL);
     }
 }
 
