@@ -2,6 +2,7 @@
 #include <ESPmDNS.h>
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include "WebControl.h"
@@ -40,9 +41,9 @@ static ReminderAlert alerts[REMINDER_MAX];
 static int alertCount = 0;
 static WebReminderAction reminderAction;
 static std::mutex imageLock;
-static ImageStore *images = nullptr;
+static std::vector<String> imageNames;
 static String image;
-static bool imageChosen = false;
+static WebImageAction imageAction;
 
 static const char *const DAY_LETTERS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 
@@ -168,16 +169,21 @@ static void editReminder(AsyncWebServerRequest *request) {
   remindersChanged = true;
 }
 
-static void chooseImage(const String &name) {
+static bool takeImageAction(WebImage what, const String &name, uint8_t *pixels = nullptr) {
   std::lock_guard<std::mutex> lock(imageLock);
-  image = name;
-  imageChosen = true;
+  if (imageAction.what != WEB_IMAGE_NONE || !ImageStore::validName(name)) return false;
+  imageAction = {what, name, pixels};
+  auto listed = std::find(imageNames.begin(), imageNames.end(), name);
+  if (what == WEB_IMAGE_DELETE && listed != imageNames.end()) imageNames.erase(listed);
+  if (what == WEB_IMAGE_SAVE && listed == imageNames.end()) imageNames.push_back(name);
+  if (what != WEB_IMAGE_DELETE) image = name;
+  return true;
 }
 
 static String imageList() {
   std::lock_guard<std::mutex> lock(imageLock);
   String html;
-  for (const String &name : images->list()) {
+  for (const String &name : imageNames) {
     String n = escaped(name);
     html += "<button name=\"show\" value=\"" + n + "\">" + n + "</button> <button name=\"del\" value=\"" + n + "\">Delete</button>";
     if (name == image) html += " &lt; on now";
@@ -298,21 +304,19 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
 
   // /image?show=cat  /image?del=cat  POST /image?name=cat with the 64x64 RGB565 pixels as the body
   server.on("/image", HTTP_GET, [](AsyncWebServerRequest *request) {
-    if (request->hasParam("show") && ImageStore::validName(request->getParam("show")->value()))
-      chooseImage(request->getParam("show")->value());
-    if (request->hasParam("del") && ImageStore::validName(request->getParam("del")->value()))
-      images->remove(request->getParam("del")->value());
+    if (request->hasParam("show")) takeImageAction(WEB_IMAGE_SHOW, request->getParam("show")->value());
+    if (request->hasParam("del")) takeImageAction(WEB_IMAGE_DELETE, request->getParam("del")->value());
     request->redirect("/");
   });
   server.on("/image", HTTP_POST,
     [](AsyncWebServerRequest *request) {
       String name = request->hasParam("name") ? request->getParam("name")->value() : String();
-      if (!ImageStore::validName(name) || !request->_tempObject) {
+      if (!request->_tempObject) {
         request->send(400, "text/plain", "Not a 64x64 image");
-      } else if (!images->save(name, (uint8_t *)request->_tempObject)) {
-        request->send(507, "text/plain", "Storage full");
+      } else if (!takeImageAction(WEB_IMAGE_SAVE, name, (uint8_t *)request->_tempObject)) {
+        request->send(503, "text/plain", "Busy, try again");
       } else {
-        chooseImage(name);
+        request->_tempObject = nullptr;
         request->send(200);
       }
     },
@@ -411,19 +415,15 @@ WebReminderAction webTakeReminderAction() {
   return todo;
 }
 
-void webAddImages(ImageStore *store) {
-  images = store;
+void webSetImages(const std::vector<String> &names, const String &shown) {
+  std::lock_guard<std::mutex> lock(imageLock);
+  imageNames = names;
+  image = shown;
 }
 
-void webSetImage(const String &name) {
+WebImageAction webTakeImageAction() {
   std::lock_guard<std::mutex> lock(imageLock);
-  image = name;
-}
-
-bool webTakeImage(String &name) {
-  std::lock_guard<std::mutex> lock(imageLock);
-  if (!imageChosen) return false;
-  imageChosen = false;
-  name = image;
-  return true;
+  WebImageAction todo = imageAction;
+  imageAction = {};
+  return todo;
 }

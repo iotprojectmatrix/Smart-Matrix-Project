@@ -252,18 +252,28 @@ void loadReminders() {
 }
 
 void loadImage() {
-  String image = settings.getString("image");
-  imageFeature.setImage(image);
-  webSetImage(image);
+  imageFeature.setImage(settings.getString("image"));
+  webSetImages(imageStore.list(), imageFeature.shown());
+}
+
+void showImage(const String &name) {
+  imageFeature.setImage(name);
+  settings.putString("image", name);
+  for (int i = 0; i < FEATURE_COUNT; i++)
+    if (features[i] == &imageFeature) startFeature(i);
 }
 
 void checkWebImage() {
-  String image;
-  if (!webTakeImage(image)) return;
-  imageFeature.setImage(image);
-  settings.putString("image", image);
-  for (int i = 0; i < FEATURE_COUNT; i++)
-    if (features[i] == &imageFeature) startFeature(i);
+  WebImageAction todo = webTakeImageAction();
+  if (todo.what == WEB_IMAGE_NONE) return;
+  if (todo.what == WEB_IMAGE_SAVE) {
+    if (imageStore.save(todo.name, todo.pixels)) showImage(todo.name);
+    else Serial.printf("Image: %s not saved, storage full?\n", todo.name.c_str());
+    free(todo.pixels);
+  }
+  if (todo.what == WEB_IMAGE_SHOW) showImage(todo.name);
+  if (todo.what == WEB_IMAGE_DELETE) imageStore.remove(todo.name);
+  webSetImages(imageStore.list(), imageFeature.shown());
 }
 
 void checkWebReminders() {
@@ -362,7 +372,6 @@ void setup() {
   else if (!rtcClock.getTime(now)) Serial.println("RTC: no time yet. Type  set YYYY-MM-DD HH:MM:SS  to set it.");
 
   startFeature(START_FEATURE);
-  webAddImages(&imageStore);
   webBegin(modeLabels, MODE_COUNT, &current, themeLabels, THEME_COUNT, &currentTheme);
   webAddTimeZones(zoneLabels, ZONE_COUNT, &currentZone);
 }

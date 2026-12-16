@@ -37,27 +37,86 @@ const char WEB_PAGE[] PROGMEM = R"html(<!DOCTYPE html>
 <form action="/image">
 %IMAGES%
 </form>
-<input type="file" id="pick" accept="image/*"> <span id="state"></span>
-<canvas id="canvas" width="64" height="64" hidden></canvas>
+<input type="file" id="pick" accept="image/*">
+<div id="editor" hidden>
+<p><small>Drag the square to choose what the panel shows.</small></p>
+<canvas id="view" style="touch-action:none;max-width:100vw;cursor:move"></canvas><br>
+Size <input type="range" id="zoom" min="10" max="100" value="100">
+<canvas id="preview" width="64" height="64" style="width:128px;image-rendering:pixelated;vertical-align:middle"></canvas><br>
+<button id="send">Upload</button> <span id="state"></span>
+</div>
 <script>
+const VIEW = 320;
+let photo, side, x, y, drag;
+
+function place() {
+  const full = Math.min(photo.width, photo.height);
+  const middle = side ? [x + side / 2, y + side / 2] : [photo.width / 2, photo.height / 2];
+  side = full * zoom.value / 100;
+  x = Math.max(0, Math.min(photo.width - side, middle[0] - side / 2));
+  y = Math.max(0, Math.min(photo.height - side, middle[1] - side / 2));
+  const k = view.width / photo.width, ctx = view.getContext('2d');
+  ctx.drawImage(photo, 0, 0, view.width, view.height);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(0, 0, view.width, y * k);
+  ctx.fillRect(0, (y + side) * k, view.width, view.height);
+  ctx.fillRect(0, y * k, x * k, side * k);
+  ctx.fillRect((x + side) * k, y * k, view.width, side * k);
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.beginPath();
+  for (let i = 1; i < 8; i++) {
+    ctx.moveTo((x + side * i / 8) * k, y * k);
+    ctx.lineTo((x + side * i / 8) * k, (y + side) * k);
+    ctx.moveTo(x * k, (y + side * i / 8) * k);
+    ctx.lineTo((x + side) * k, (y + side * i / 8) * k);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = 'white';
+  ctx.strokeRect(x * k, y * k, side * k, side * k);
+  const small = preview.getContext('2d');
+  small.imageSmoothingQuality = 'high';
+  small.drawImage(photo, x, y, side, side, 0, 0, 64, 64);
+}
+
 pick.onchange = () => {
-  const file = pick.files[0];
-  const picture = new Image();
-  picture.onload = () => {
-    const ctx = canvas.getContext('2d');
-    const side = Math.min(picture.width, picture.height);
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, 64, 64);
-    const rgba = ctx.getImageData(0, 0, 64, 64).data;
-    const pixels = new DataView(new ArrayBuffer(64 * 64 * 2));
-    for (let i = 0; i < 64 * 64; i++)
-      pixels.setUint16(i * 2, (rgba[i * 4] >> 3) << 11 | (rgba[i * 4 + 1] >> 2) << 5 | rgba[i * 4 + 2] >> 3, true);
-    const name = file.name.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 24) || 'image';
-    state.textContent = 'Uploading...';
-    fetch('/image?name=' + name, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: pixels.buffer})
-      .then(r => r.ok ? location.reload() : r.text().then(t => state.textContent = t));
+  photo = new Image();
+  photo.onload = () => {
+    const k = Math.min(1, VIEW / Math.max(photo.width, photo.height));
+    view.width = Math.round(photo.width * k);
+    view.height = Math.round(photo.height * k);
+    side = 0;
+    zoom.value = 100;
+    state.textContent = '';
+    editor.hidden = false;
+    place();
   };
-  picture.src = URL.createObjectURL(file);
+  photo.src = URL.createObjectURL(pick.files[0]);
+};
+
+zoom.oninput = place;
+view.onpointerdown = e => {
+  drag = {px: e.clientX, py: e.clientY, x, y};
+  view.setPointerCapture(e.pointerId);
+};
+view.onpointermove = e => {
+  if (!drag) return;
+  const k = view.clientWidth / photo.width;
+  x = drag.x + (e.clientX - drag.px) / k;
+  y = drag.y + (e.clientY - drag.py) / k;
+  place();
+};
+view.onpointerup = view.onpointercancel = () => drag = null;
+
+send.onclick = () => {
+  const rgba = preview.getContext('2d').getImageData(0, 0, 64, 64).data;
+  const pixels = new DataView(new ArrayBuffer(64 * 64 * 2));
+  for (let i = 0; i < 64 * 64; i++)
+    pixels.setUint16(i * 2, (rgba[i * 4] >> 3) << 11 | (rgba[i * 4 + 1] >> 2) << 5 | rgba[i * 4 + 2] >> 3, true);
+  const name = pick.files[0].name.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 24) || 'image';
+  state.textContent = 'Uploading...';
+  fetch('/image?name=' + name, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: pixels.buffer})
+    .then(r => r.ok ? location.reload() : r.text().then(t => state.textContent = t))
+    .catch(() => state.textContent = 'Upload failed, check that the display is on');
 };
 </script>
 
