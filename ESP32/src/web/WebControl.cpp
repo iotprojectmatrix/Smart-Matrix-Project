@@ -41,9 +41,14 @@ static ReminderAlert alerts[REMINDER_MAX];
 static int alertCount = 0;
 static WebReminderAction reminderAction;
 static std::mutex imageLock;
-static std::vector<String> imageNames;
-static String image;
+struct MediaList {
+  std::vector<String> names;
+  String shown;
+};
+static MediaList media[2];   // WEB_IMAGE, WEB_GIF
 static WebImageAction imageAction;
+static WebImageAction upload;   // the last piece taken, so the next one follows it
+static const size_t UPLOAD_PIECE = 16384;
 
 static const char *const DAY_LETTERS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 
@@ -169,31 +174,81 @@ static void editReminder(AsyncWebServerRequest *request) {
   remindersChanged = true;
 }
 
-static bool takeImageAction(WebImage what, const String &name, uint8_t *pixels = nullptr) {
+// The HTTP status for the page: 200 taken, 409 no room, 503 busy (send it again), 400 anything else
+static int takeImageAction(const WebImageAction &todo) {
   std::lock_guard<std::mutex> lock(imageLock);
-  if (imageAction.what != WEB_IMAGE_NONE || !ImageStore::validName(name)) return false;
-  auto listed = std::find(imageNames.begin(), imageNames.end(), name);
-  if (what == WEB_IMAGE_DELETE && listed != imageNames.end()) imageNames.erase(listed);
-  if (what == WEB_IMAGE_SAVE && listed == imageNames.end()) {
-    if (imageNames.size() >= ImageStore::MAX_IMAGES) return false;
-    imageNames.push_back(name);
+  if (imageAction.what != WEB_IMAGE_NONE) return 503;
+  if (!ImageStore::validName(todo.name)) return 400;
+  MediaList &m = media[todo.kind];
+  auto listed = std::find(m.names.begin(), m.names.end(), todo.name);
+  if (todo.what == WEB_IMAGE_SAVE) {
+    if (todo.at == 0 && listed == m.names.end() && m.names.size() >= ImageStore::MAX_IMAGES) return 409;
+    bool follows = todo.at == 0 || (upload.kind == todo.kind && upload.name == todo.name && !upload.last &&
+                                    upload.at + upload.len == todo.at);
+    bool fits = todo.kind == WEB_GIF ? todo.at + todo.len <= ImageStore::GIF_BYTES : todo.len == ImageStore::BYTES && todo.last;
+    if (!follows || !fits) return 400;
+    upload = todo;
+    if (todo.last && listed == m.names.end()) m.names.push_back(todo.name);
   }
-  if (what != WEB_IMAGE_DELETE) image = name;
-  imageAction = {what, name, pixels};
-  return true;
+  if (todo.what == WEB_IMAGE_DELETE && listed != m.names.end()) m.names.erase(listed);
+  if (todo.what != WEB_IMAGE_DELETE && todo.last) m.shown = todo.name;
+  imageAction = todo;
+  return 200;
 }
 
-static String imageList() {
+static String imageList(WebMedia kind) {
   std::lock_guard<std::mutex> lock(imageLock);
+  const MediaList &m = media[kind];
   String html;
-  for (const String &name : imageNames) {
+  for (const String &name : m.names) {
     String n = escaped(name);
     html += "<button name=\"show\" value=\"" + n + "\">" + n + "</button> <button name=\"del\" value=\"" + n + "\">Delete</button>";
-    if (name == image) html += " &lt; on now";
+    if (name == m.shown) html += " &lt; on now";
     html += "<br>\n";
   }
-  if (imageNames.size() >= ImageStore::MAX_IMAGES) html += "<small>Delete one to add another.</small><br>\n";
+  if (m.names.size() >= ImageStore::MAX_IMAGES) html += "<small>Delete one to add another.</small><br>\n";
   return html;
+}
+
+static String imageFull(WebMedia kind) {
+  std::lock_guard<std::mutex> lock(imageLock);
+  return media[kind].names.size() >= ImageStore::MAX_IMAGES ? " disabled" : "";
+}
+
+// /image?show=cat  /image?del=cat  POST /image?name=cat&at=0 with the file as the body, in pieces, &more=1 on all but
+// the last. /gif the same.
+static void serveImages(const char *path, WebMedia kind) {
+  server.on(path, HTTP_GET, [kind](AsyncWebServerRequest *request) {
+    WebImageAction todo;
+    todo.kind = kind;
+    for (const char *what : {"show", "del"}) {
+      if (!request->hasParam(what)) continue;
+      todo.what = what[0] == 's' ? WEB_IMAGE_SHOW : WEB_IMAGE_DELETE;
+      todo.name = request->getParam(what)->value();
+      takeImageAction(todo);
+    }
+    request->redirect("/");
+  });
+  server.on(path, HTTP_POST,
+    [kind](AsyncWebServerRequest *request) {
+      WebImageAction todo;
+      todo.what = WEB_IMAGE_SAVE;
+      todo.kind = kind;
+      todo.name = request->hasParam("name") ? request->getParam("name")->value() : String();
+      todo.at = request->hasParam("at") ? request->getParam("at")->value().toInt() : 0;
+      todo.len = request->contentLength();
+      todo.last = !request->hasParam("more");
+      todo.data = (uint8_t *)request->_tempObject;
+      int status = todo.data ? takeImageAction(todo) : 400;
+      if (status == 200) request->_tempObject = nullptr;
+      request->send(status, "text/plain", status == 409 ? "Not saved: 3 at most, delete one first" : status == 400 ? "Upload failed" : "");
+    },
+    nullptr,
+    [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
+      if (total > UPLOAD_PIECE || index + len > total) return;
+      if (index == 0) request->_tempObject = malloc(total);
+      if (request->_tempObject) memcpy((uint8_t *)request->_tempObject + index, data, len);
+    });
 }
 
 static String fillPage(const String &name) {
@@ -201,11 +256,10 @@ static String fillPage(const String &name) {
   if (name == "THEMES") return buttons(themes);
   if (name == "ZONES") return buttons(zones);
   if (name == "REMINDERS") return reminderForms();
-  if (name == "IMAGES") return imageList();
-  if (name == "IMAGEFULL") {
-    std::lock_guard<std::mutex> lock(imageLock);
-    return imageNames.size() >= ImageStore::MAX_IMAGES ? " disabled" : "";
-  }
+  if (name == "IMAGES") return imageList(WEB_IMAGE);
+  if (name == "IMAGEFULL") return imageFull(WEB_IMAGE);
+  if (name == "GIFS") return imageList(WEB_GIF);
+  if (name == "GIFFULL") return imageFull(WEB_GIF);
   std::lock_guard<std::mutex> lock(textLock);
   if (name == "TEXT") return escaped(text.text);
   if (name == "TEXTCOLORS") return textColors();
@@ -310,30 +364,8 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
-  // /image?show=cat  /image?del=cat  POST /image?name=cat with the 64x64 RGB565 pixels as the body
-  server.on("/image", HTTP_GET, [](AsyncWebServerRequest *request) {
-    if (request->hasParam("show")) takeImageAction(WEB_IMAGE_SHOW, request->getParam("show")->value());
-    if (request->hasParam("del")) takeImageAction(WEB_IMAGE_DELETE, request->getParam("del")->value());
-    request->redirect("/");
-  });
-  server.on("/image", HTTP_POST,
-    [](AsyncWebServerRequest *request) {
-      String name = request->hasParam("name") ? request->getParam("name")->value() : String();
-      if (!request->_tempObject) {
-        request->send(400, "text/plain", "Not a 64x64 image");
-      } else if (!takeImageAction(WEB_IMAGE_SAVE, name, (uint8_t *)request->_tempObject)) {
-        request->send(409, "text/plain", "Not saved: 3 images at most, delete one first");
-      } else {
-        request->_tempObject = nullptr;
-        request->send(200);
-      }
-    },
-    nullptr,
-    [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
-      if (total != ImageStore::BYTES || index + len > total) return;
-      if (index == 0) request->_tempObject = malloc(total);
-      if (request->_tempObject) memcpy((uint8_t *)request->_tempObject + index, data, len);
-    });
+  serveImages("/image", WEB_IMAGE);
+  serveImages("/gif", WEB_GIF);
 
   server.onNotFound([](AsyncWebServerRequest *request) { request->send(404, "text/plain", "Not found"); });
   server.begin();
@@ -423,10 +455,9 @@ WebReminderAction webTakeReminderAction() {
   return todo;
 }
 
-void webSetImages(const std::vector<String> &names, const String &shown) {
+void webSetImages(WebMedia kind, const std::vector<String> &names, const String &shown) {
   std::lock_guard<std::mutex> lock(imageLock);
-  imageNames = names;
-  image = shown;
+  media[kind] = {names, shown};
 }
 
 WebImageAction webTakeImageAction() {

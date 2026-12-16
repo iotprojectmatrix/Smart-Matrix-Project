@@ -53,9 +53,10 @@ Preferences settings;
 // ---- every feature: the modes in the order the BOOT button goes through them, then the reminders,
 // which only come up when one rings
 ClockFeature clockFeature(&rtcClock, themes[0]);
-ImageStore imageStore(LittleFS);
+ImageStore imageStore(LittleFS, "/img");
+ImageStore gifStore(LittleFS, "/gif");
 ImageFeature imageFeature(imageStore);
-GifFeature gifFeature;
+GifFeature gifFeature(gifStore);
 TextFeature textFeature;
 ReminderFeature reminderFeature(&rtcClock);
 TimerFeature timerFeature;
@@ -252,29 +253,38 @@ void loadReminders() {
   webSetReminders(list);
 }
 
-void loadImage() {
+void loadImages() {
   imageFeature.setImage(settings.getString("image"));
-  webSetImages(imageStore.list(), imageFeature.shown());
-}
-
-void showImage(const String &name) {
-  imageFeature.setImage(name);
-  settings.putString("image", name);
-  for (int i = 0; i < FEATURE_COUNT; i++)
-    if (features[i] == &imageFeature) startFeature(i);
+  gifFeature.setGif(settings.getString("gif"));
+  webSetImages(WEB_IMAGE, imageStore.list(), imageFeature.shown());
+  webSetImages(WEB_GIF, gifStore.list(), gifFeature.shown());
 }
 
 void checkWebImage() {
   WebImageAction todo = webTakeImageAction();
   if (todo.what == WEB_IMAGE_NONE) return;
+  bool gif = todo.kind == WEB_GIF;
+  ImageStore &store = gif ? gifStore : imageStore;
+  Feature *feature = gif ? (Feature *)&gifFeature : &imageFeature;
+  if (features[current] == feature) feature->end();   // a playing GIF keeps its file open
+  bool show = todo.what == WEB_IMAGE_SHOW;
   if (todo.what == WEB_IMAGE_SAVE) {
-    if (imageStore.save(todo.name, todo.pixels)) showImage(todo.name);
-    else Serial.printf("Image: %s not saved, storage full?\n", todo.name.c_str());
-    free(todo.pixels);
+    show = store.write(todo.name, todo.at, todo.data, todo.len, todo.last);
+    free(todo.data);
+    if (!show) Serial.printf("%s: %s not saved, storage full?\n", gif ? "GIF" : "Image", todo.name.c_str());
+    else if (!todo.last) return;
   }
-  if (todo.what == WEB_IMAGE_SHOW) showImage(todo.name);
-  if (todo.what == WEB_IMAGE_DELETE) imageStore.remove(todo.name);
-  webSetImages(imageStore.list(), imageFeature.shown());
+  if (todo.what == WEB_IMAGE_DELETE) store.remove(todo.name);
+  if (show) {
+    if (gif) gifFeature.setGif(todo.name);
+    else imageFeature.setImage(todo.name);
+    settings.putString(gif ? "gif" : "image", todo.name);
+  }
+  if (show || features[current] == feature) {
+    for (int i = 0; i < FEATURE_COUNT; i++)
+      if (features[i] == feature) startFeature(i);
+  }
+  webSetImages(todo.kind, store.list(), gif ? gifFeature.shown() : imageFeature.shown());
 }
 
 void checkWebReminders() {
@@ -364,8 +374,8 @@ void setup() {
   setTimeZone(constrain(settings.getInt("zone", 0), 0, ZONE_COUNT - 1));   // local time for every clock source
   loadText();   // the text last sent from the web page
   loadReminders();
-  if (!LittleFS.begin(true)) Serial.println("Images: flash storage didn't start");
-  loadImage();
+  if (!LittleFS.begin(true)) Serial.println("Images and GIFs: flash storage didn't start");
+  loadImages();
   setupWiFi();
   ntpSync.begin(zoneRules[currentZone]);
   struct tm now;

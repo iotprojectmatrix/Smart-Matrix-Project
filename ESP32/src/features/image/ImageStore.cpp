@@ -7,12 +7,16 @@ bool ImageStore::validName(const String &name) {
   return true;
 }
 
-bool ImageStore::save(const String &name, const uint8_t *data) {
-  File file = fs.open(path(name), FILE_WRITE, true);
-  if (!file) return false;
-  bool ok = file.write(data, BYTES) == BYTES;
+bool ImageStore::write(const String &name, size_t at, const uint8_t *data, size_t len, bool last) {
+  String part = path(".part");
+  File file = fs.open(part, at ? FILE_APPEND : FILE_WRITE, true);
+  bool ok = file && file.size() == at && file.write(data, len) == len;
   file.close();
-  if (!ok) fs.remove(path(name));
+  if (ok && last) {
+    fs.remove(path(name));
+    ok = fs.rename(part, path(name));
+  }
+  if (!ok) fs.remove(part);
   return ok;
 }
 
@@ -27,8 +31,9 @@ bool ImageStore::remove(const String &name) {
 
 std::vector<String> ImageStore::list() {
   std::vector<String> names;
-  File dir = fs.open("/img");
+  File dir = fs.open(this->dir);
   if (!dir || !dir.isDirectory()) return names;
-  for (File file = dir.openNextFile(); file; file = dir.openNextFile()) names.push_back(file.name());
+  for (File file = dir.openNextFile(); file; file = dir.openNextFile())
+    if (file.name()[0] != '.') names.push_back(file.name());
   return names;
 }
