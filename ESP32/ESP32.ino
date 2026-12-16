@@ -9,6 +9,7 @@
 
 #include <WiFi.h>
 #include <Preferences.h>
+#include <LittleFS.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include "parameters.h"
 #include "SECRETS.h"
@@ -52,7 +53,8 @@ Preferences settings;
 // ---- every feature: the modes in the order the BOOT button goes through them, then the reminders,
 // which only come up when one rings
 ClockFeature clockFeature(&rtcClock, themes[0]);
-ImageFeature imageFeature;
+ImageStore imageStore(LittleFS);
+ImageFeature imageFeature(imageStore);
 GifFeature gifFeature;
 TextFeature textFeature;
 ReminderFeature reminderFeature(&rtcClock);
@@ -249,6 +251,21 @@ void loadReminders() {
   webSetReminders(list);
 }
 
+void loadImage() {
+  String image = settings.getString("image");
+  imageFeature.setImage(image);
+  webSetImage(image);
+}
+
+void checkWebImage() {
+  String image;
+  if (!webTakeImage(image)) return;
+  imageFeature.setImage(image);
+  settings.putString("image", image);
+  for (int i = 0; i < FEATURE_COUNT; i++)
+    if (features[i] == &imageFeature) startFeature(i);
+}
+
 void checkWebReminders() {
   ReminderList list;
   if (webTakeReminders(list)) {
@@ -301,6 +318,7 @@ void checkWeb() {
   checkWebTimer();
   checkWebText();
   checkWebReminders();
+  checkWebImage();
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;
@@ -335,6 +353,8 @@ void setup() {
   setTimeZone(constrain(settings.getInt("zone", 0), 0, ZONE_COUNT - 1));   // local time for every clock source
   loadText();   // the text last sent from the web page
   loadReminders();
+  if (!LittleFS.begin(true)) Serial.println("Images: flash storage didn't start");
+  loadImage();
   setupWiFi();
   ntpSync.begin(zoneRules[currentZone]);
   struct tm now;
@@ -342,6 +362,7 @@ void setup() {
   else if (!rtcClock.getTime(now)) Serial.println("RTC: no time yet. Type  set YYYY-MM-DD HH:MM:SS  to set it.");
 
   startFeature(START_FEATURE);
+  webAddImages(&imageStore);
   webBegin(modeLabels, MODE_COUNT, &current, themeLabels, THEME_COUNT, &currentTheme);
   webAddTimeZones(zoneLabels, ZONE_COUNT, &currentZone);
 }

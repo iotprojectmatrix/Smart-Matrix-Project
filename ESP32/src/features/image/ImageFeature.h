@@ -1,13 +1,17 @@
-// Shows uploaded images: one picture, or several as a slideshow.
+// Shows an image uploaded from the web page.
 #pragma once
 #include "../../Feature.h"
+#include "ImageStore.h"
 
 class ImageFeature : public Feature {
 public:
+  explicit ImageFeature(ImageStore &store) : store(store) {}
   const char *name() override { return "image"; }
   void begin(MatrixPanel_I2S_DMA *panel) override;
-  void update() override;
+  void update() override {}
+  void setImage(const String &name) { image = name; }
 
 private:
-  MatrixPanel_I2S_DMA *panel = nullptr;
+  ImageStore &store;
+  String image;
 };

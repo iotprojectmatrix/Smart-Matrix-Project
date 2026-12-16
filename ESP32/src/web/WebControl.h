@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include "../features/reminder/ReminderAssets.h"
+#include "../features/image/ImageStore.h"
 
 enum WebStopwatch { WEB_STOPWATCH_NONE, WEB_STOPWATCH_TOGGLE, WEB_STOPWATCH_RESET };
 enum WebClock { WEB_CLOCK_NONE, WEB_CLOCK_NIGHT_ON, WEB_CLOCK_NIGHT_OFF, WEB_CLOCK_JUMP, WEB_CLOCK_COMET };
@@ -36,3 +37,6 @@ void webSetReminders(const ReminderList &list);   // what the reminder forms sho
 bool webTakeReminders(ReminderList &list);        // true once for each change made on the page
 void webSetReminderAlerts(const ReminderAlert *alerts, int count);   // ringing, missed and snoozed, with their buttons
 WebReminderAction webTakeReminderAction();
+void webAddImages(ImageStore *store);
+void webSetImage(const String &name);
+bool webTakeImage(String &name);

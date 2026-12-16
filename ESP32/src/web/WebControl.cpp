@@ -39,6 +39,11 @@ static bool remindersChanged = false;
 static ReminderAlert alerts[REMINDER_MAX];
 static int alertCount = 0;
 static WebReminderAction reminderAction;
+static std::mutex imageLock;
+static ImageStore *images = nullptr;
+static String image;
+static bool imageChosen = false;
+
 static const char *const DAY_LETTERS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 
 static String buttons(const ButtonList &list) {
@@ -163,11 +168,30 @@ static void editReminder(AsyncWebServerRequest *request) {
   remindersChanged = true;
 }
 
+static void chooseImage(const String &name) {
+  std::lock_guard<std::mutex> lock(imageLock);
+  image = name;
+  imageChosen = true;
+}
+
+static String imageList() {
+  std::lock_guard<std::mutex> lock(imageLock);
+  String html;
+  for (const String &name : images->list()) {
+    String n = escaped(name);
+    html += "<button name=\"show\" value=\"" + n + "\">" + n + "</button> <button name=\"del\" value=\"" + n + "\">Delete</button>";
+    if (name == image) html += " &lt; on now";
+    html += "<br>\n";
+  }
+  return html;
+}
+
 static String fillPage(const String &name) {
   if (name == "MODES") return buttons(features);
   if (name == "THEMES") return buttons(themes);
   if (name == "ZONES") return buttons(zones);
   if (name == "REMINDERS") return reminderForms();
+  if (name == "IMAGES") return imageList();
   std::lock_guard<std::mutex> lock(textLock);
   if (name == "TEXT") return escaped(text.text);
   if (name == "TEXTCOLORS") return textColors();
@@ -272,6 +296,33 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
+  // /image?show=cat  /image?del=cat  POST /image?name=cat with the 64x64 RGB565 pixels as the body
+  server.on("/image", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (request->hasParam("show") && ImageStore::validName(request->getParam("show")->value()))
+      chooseImage(request->getParam("show")->value());
+    if (request->hasParam("del") && ImageStore::validName(request->getParam("del")->value()))
+      images->remove(request->getParam("del")->value());
+    request->redirect("/");
+  });
+  server.on("/image", HTTP_POST,
+    [](AsyncWebServerRequest *request) {
+      String name = request->hasParam("name") ? request->getParam("name")->value() : String();
+      if (!ImageStore::validName(name) || !request->_tempObject) {
+        request->send(400, "text/plain", "Not a 64x64 image");
+      } else if (!images->save(name, (uint8_t *)request->_tempObject)) {
+        request->send(507, "text/plain", "Storage full");
+      } else {
+        chooseImage(name);
+        request->send(200);
+      }
+    },
+    nullptr,
+    [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
+      if (total != ImageStore::BYTES || index + len > total) return;
+      if (index == 0) request->_tempObject = malloc(total);
+      if (request->_tempObject) memcpy((uint8_t *)request->_tempObject + index, data, len);
+    });
+
   server.onNotFound([](AsyncWebServerRequest *request) { request->send(404, "text/plain", "Not found"); });
   server.begin();
   Serial.println("Web: server started on port 80");
@@ -358,4 +409,21 @@ WebReminderAction webTakeReminderAction() {
   WebReminderAction todo = reminderAction;
   reminderAction = {};
   return todo;
+}
+
+void webAddImages(ImageStore *store) {
+  images = store;
+}
+
+void webSetImage(const String &name) {
+  std::lock_guard<std::mutex> lock(imageLock);
+  image = name;
+}
+
+bool webTakeImage(String &name) {
+  std::lock_guard<std::mutex> lock(imageLock);
+  if (!imageChosen) return false;
+  imageChosen = false;
+  name = image;
+  return true;
 }
