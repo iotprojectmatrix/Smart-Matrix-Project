@@ -307,7 +307,7 @@ function palette(keys) {
     if (!b.score) break;
     b.list.sort((m, n) => channel[b.axis](m) - channel[b.axis](n));
     let i = 0;
-    for (let sum = 0; i < b.list.length - 1 && (sum += count[b.list[i]]) * 2 < b.total; i++);
+    for (let sum = 0; i < b.list.length - 2 && (sum += count[b.list[i]]) * 2 < b.total; i++);
     boxes.splice(boxes.indexOf(b), 1, box(b.list.slice(0, i + 1)), box(b.list.slice(i + 1)));
   }
   return boxes.map(b => channel.map(c => Math.round(b.list.reduce((s, k) => s + c(k) * count[k], 0) / b.total)));
