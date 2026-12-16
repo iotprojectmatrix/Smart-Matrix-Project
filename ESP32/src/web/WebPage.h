@@ -33,6 +33,34 @@ const char WEB_PAGE[] PROGMEM = R"html(<!DOCTYPE html>
 %ZONES%
 </form>
 
+<h2>Image</h2>
+<form action="/image">
+%IMAGES%
+</form>
+<input type="file" id="pick" accept="image/*"> <span id="state"></span>
+<canvas id="canvas" width="64" height="64" hidden></canvas>
+<script>
+pick.onchange = () => {
+  const file = pick.files[0];
+  const picture = new Image();
+  picture.onload = () => {
+    const ctx = canvas.getContext('2d');
+    const side = Math.min(picture.width, picture.height);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, 64, 64);
+    const rgba = ctx.getImageData(0, 0, 64, 64).data;
+    const pixels = new DataView(new ArrayBuffer(64 * 64 * 2));
+    for (let i = 0; i < 64 * 64; i++)
+      pixels.setUint16(i * 2, (rgba[i * 4] >> 3) << 11 | (rgba[i * 4 + 1] >> 2) << 5 | rgba[i * 4 + 2] >> 3, true);
+    const name = file.name.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 24) || 'image';
+    state.textContent = 'Uploading...';
+    fetch('/image?name=' + name, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: pixels.buffer})
+      .then(r => r.ok ? location.reload() : r.text().then(t => state.textContent = t));
+  };
+  picture.src = URL.createObjectURL(file);
+};
+</script>
+
 <h2>Text</h2>
 <form action="/text">
 <textarea name="t" rows="3" cols="30" maxlength="200" placeholder="Type a message">%TEXT%</textarea><br>
