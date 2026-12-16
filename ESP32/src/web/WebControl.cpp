@@ -172,11 +172,14 @@ static void editReminder(AsyncWebServerRequest *request) {
 static bool takeImageAction(WebImage what, const String &name, uint8_t *pixels = nullptr) {
   std::lock_guard<std::mutex> lock(imageLock);
   if (imageAction.what != WEB_IMAGE_NONE || !ImageStore::validName(name)) return false;
-  imageAction = {what, name, pixels};
   auto listed = std::find(imageNames.begin(), imageNames.end(), name);
   if (what == WEB_IMAGE_DELETE && listed != imageNames.end()) imageNames.erase(listed);
-  if (what == WEB_IMAGE_SAVE && listed == imageNames.end()) imageNames.push_back(name);
+  if (what == WEB_IMAGE_SAVE && listed == imageNames.end()) {
+    if (imageNames.size() >= ImageStore::MAX_IMAGES) return false;
+    imageNames.push_back(name);
+  }
   if (what != WEB_IMAGE_DELETE) image = name;
+  imageAction = {what, name, pixels};
   return true;
 }
 
@@ -189,6 +192,7 @@ static String imageList() {
     if (name == image) html += " &lt; on now";
     html += "<br>\n";
   }
+  if (imageNames.size() >= ImageStore::MAX_IMAGES) html += "<small>Delete one to add another.</small><br>\n";
   return html;
 }
 
@@ -198,6 +202,10 @@ static String fillPage(const String &name) {
   if (name == "ZONES") return buttons(zones);
   if (name == "REMINDERS") return reminderForms();
   if (name == "IMAGES") return imageList();
+  if (name == "IMAGEFULL") {
+    std::lock_guard<std::mutex> lock(imageLock);
+    return imageNames.size() >= ImageStore::MAX_IMAGES ? " disabled" : "";
+  }
   std::lock_guard<std::mutex> lock(textLock);
   if (name == "TEXT") return escaped(text.text);
   if (name == "TEXTCOLORS") return textColors();
@@ -314,7 +322,7 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
       if (!request->_tempObject) {
         request->send(400, "text/plain", "Not a 64x64 image");
       } else if (!takeImageAction(WEB_IMAGE_SAVE, name, (uint8_t *)request->_tempObject)) {
-        request->send(503, "text/plain", "Busy, try again");
+        request->send(409, "text/plain", "Not saved: 3 images at most, delete one first");
       } else {
         request->_tempObject = nullptr;
         request->send(200);

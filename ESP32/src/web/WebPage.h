@@ -37,7 +37,7 @@ const char WEB_PAGE[] PROGMEM = R"html(<!DOCTYPE html>
 <form action="/image">
 %IMAGES%
 </form>
-<input type="file" id="pick" accept="image/*">
+<input type="file" id="pick" accept="image/*"%IMAGEFULL%>
 <div id="editor" hidden>
 <p><small>Drag the square to choose what the panel shows.</small></p>
 <canvas id="view" style="touch-action:none;max-width:100vw;cursor:move"></canvas><br>
@@ -56,6 +56,8 @@ function place() {
   x = Math.max(0, Math.min(photo.width - side, middle[0] - side / 2));
   y = Math.max(0, Math.min(photo.height - side, middle[1] - side / 2));
   const k = view.width / photo.width, ctx = view.getContext('2d');
+  ctx.fillStyle = 'black';
+  ctx.fillRect(0, 0, view.width, view.height);
   ctx.drawImage(photo, 0, 0, view.width, view.height);
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
   ctx.fillRect(0, 0, view.width, y * k);
@@ -75,6 +77,8 @@ function place() {
   ctx.strokeRect(x * k, y * k, side * k, side * k);
   const small = preview.getContext('2d');
   small.imageSmoothingQuality = 'high';
+  small.fillStyle = 'black';
+  small.fillRect(0, 0, 64, 64);
   small.drawImage(photo, x, y, side, side, 0, 0, 64, 64);
 }
 
