@@ -113,6 +113,7 @@ void setupWiFi() {
   }
   WiFi.onEvent(onWiFiEvent, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.printf("WiFi: connecting to %s...\n", WIFI_SSID);
 }
