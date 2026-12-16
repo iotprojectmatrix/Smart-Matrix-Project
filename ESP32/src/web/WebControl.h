@@ -24,6 +24,13 @@ struct WebImageAction {
   bool last = true;          // the file is complete with them
 };
 
+// The slideshow form on the web page
+struct WebSlideshow {
+  bool on = false;
+  int seconds = 5;
+  String picks = "/";   // the images in it: "/cat/dog/"
+};
+
 // The text form on the web page
 struct WebText {
   String text;           // UTF-8, as typed
@@ -51,3 +58,5 @@ void webSetReminderAlerts(const ReminderAlert *alerts, int count);   // ringing,
 WebReminderAction webTakeReminderAction();
 void webSetImages(WebMedia kind, const std::vector<String> &names, const String &shown);
 WebImageAction webTakeImageAction();
+void webSetSlideshow(const WebSlideshow &slideshow);
+bool webTakeSlideshow(WebSlideshow &slideshow);

@@ -56,6 +56,7 @@ ClockFeature clockFeature(&rtcClock, themes[0]);
 ImageStore imageStore(LittleFS, "/img");
 ImageStore gifStore(LittleFS, "/gif");
 ImageFeature imageFeature(imageStore);
+WebSlideshow slideshow;
 GifFeature gifFeature(gifStore);
 TextFeature textFeature;
 ReminderFeature reminderFeature(&rtcClock);
@@ -258,6 +259,21 @@ void loadImages() {
   gifFeature.setGif(settings.getString("gif"));
   webSetImages(WEB_IMAGE, imageStore.list(), imageFeature.shown());
   webSetImages(WEB_GIF, gifStore.list(), gifFeature.shown());
+  slideshow.on = settings.getBool("slideOn", slideshow.on);
+  slideshow.seconds = settings.getInt("slideSec", slideshow.seconds);
+  slideshow.picks = settings.getString("slidePicks", slideshow.picks);
+  imageFeature.setSlideshow(slideshow.on, slideshow.seconds, slideshow.picks);
+  webSetSlideshow(slideshow);
+}
+
+void checkWebSlideshow() {
+  if (imageFeature.takeChanged()) webSetImages(WEB_IMAGE, imageStore.list(), imageFeature.shown());
+  if (!webTakeSlideshow(slideshow)) return;
+  imageFeature.setSlideshow(slideshow.on, slideshow.seconds, slideshow.picks);
+  settings.putBool("slideOn", slideshow.on);
+  settings.putInt("slideSec", slideshow.seconds);
+  settings.putString("slidePicks", slideshow.picks);
+  if (slideshow.on) showFeature(&imageFeature);
 }
 
 void checkWebImage() {
@@ -266,7 +282,8 @@ void checkWebImage() {
   bool gif = todo.kind == WEB_GIF;
   ImageStore &store = gif ? gifStore : imageStore;
   Feature *feature = gif ? (Feature *)&gifFeature : &imageFeature;
-  if (features[current] == feature) feature->end();   // a playing GIF keeps its file open
+  bool active = features[current] == feature;
+  if (active && gif) feature->end();   // a playing GIF keeps its file open
   bool show = todo.what == WEB_IMAGE_SHOW;
   if (todo.what == WEB_IMAGE_SAVE) {
     show = store.write(todo.name, todo.at, todo.data, todo.len, todo.last);
@@ -280,7 +297,8 @@ void checkWebImage() {
     else imageFeature.setImage(todo.name);
     settings.putString(gif ? "gif" : "image", todo.name);
   }
-  if (show || features[current] == feature) {
+  bool restart = gif ? show || active : active ? todo.what == WEB_IMAGE_DELETE && todo.name == imageFeature.shown() : show;
+  if (restart) {   // an image already on the panel crossfades instead
     for (int i = 0; i < FEATURE_COUNT; i++)
       if (features[i] == feature) startFeature(i);
   }
@@ -340,6 +358,7 @@ void checkWeb() {
   checkWebText();
   checkWebReminders();
   checkWebImage();
+  checkWebSlideshow();
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;

@@ -37,6 +37,11 @@ const char WEB_PAGE[] PROGMEM = R"html(<!DOCTYPE html>
 <form action="/image">
 %IMAGES%
 </form>
+<form action="/slideshow">
+<label><input type="checkbox" name="on" value="1"%SLIDEON%> Slideshow</label>
+every <input type="number" name="sec" min="1" max="600" value="%SLIDESEC%" style="width:4em"> s<br>
+%SLIDEPICKS%<button>Save</button>
+</form>
 <input type="file" id="pick" accept="image/*"%IMAGEFULL%>
 
 <h2>GIF</h2>
