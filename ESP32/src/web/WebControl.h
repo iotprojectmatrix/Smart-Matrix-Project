@@ -42,10 +42,12 @@ struct WebText {
 void webBegin(const char *const *featureLabels, int featureCount, const int *currentFeature,
               const char *const *themeLabels, int themeCount, const int *currentTheme);
 void webAddTimeZones(const char *const *labels, int count, const int *current);
+void webAddVisualizerStyles(const char *const *labels, int count, const int *current);
 void webUpdate();
 int webTakeFeature();   // -1 if none
 int webTakeTheme();     // -1 if none
 int webTakeTimeZone();  // -1 if none
+int webTakeVisualizerStyle();   // -1 if none
 WebStopwatch webTakeStopwatch();
 WebClock webTakeClock();
 WebTimer webTakeTimer();

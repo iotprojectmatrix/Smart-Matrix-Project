@@ -45,7 +45,16 @@
 
 #define BOOT_BUTTON   0       // the BOOT button on the ESP32 board, usable as a button in sketches
 
-// GPIOs still free for the planned parts (light sensor, knob, speaker...):
-//   2, 32, 33                  input or output
+// ---------------------------------------------------------------- Bluetooth speaker (visualizer)
+// ASSUMED, not wired or tested yet: a MAX98357A I2S amp (from the course template) with a 4-8 ohm speaker,
+// powered from the same 5 V charger. The template's pins (26, 25, 22) are taken by the panel and the RTC,
+// so it uses the last 3 free output pins. GPIO 2 is a boot pin: the amp only listens on DIN, so uploads
+// should still work. If they fail with the amp connected, move DIN to another pin.
+#define AMP_BCLK_PIN  32
+#define AMP_LRC_PIN   33      // also called WS or LRCLK
+#define AMP_DIN_PIN   2
+#define BT_NAME       "Smart Matrix"   // the name phones see when they pair
+
+// GPIOs still free for the planned parts (light sensor, knob...):
 //   34, 35, 36, 39             input only, no internal pull-up
 // Don't use 0, 1 and 3 for parts: BOOT button and the USB serial port.

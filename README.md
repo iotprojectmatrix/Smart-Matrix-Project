@@ -33,6 +33,8 @@ A real-time clock module keeps the time correct even without WiFi, and a light s
 * RTClib (by Adafruit) - for the DS3231 real-time clock
 * ESP Async WebServer (by ESP32Async) - version 3.12.1 - for the web control page
 * Async TCP (by ESP32Async) - version 3.6.1 - needed by ESP Async WebServer
+* AnimatedGIF (by Larry Bank) - for the GIF feature
+* ESP32-A2DP (by Phil Schatzmann) - version 1.8.12 - Bluetooth speaker for the visualizer. Not in the Library Manager: see step 8 below
 
 ## Getting started (after cloning the repo)
 
@@ -52,6 +54,10 @@ A real-time clock module keeps the time correct even without WiFi, and a light s
 6. **Only for the WiFi controller firmware:** in Manage Libraries install **U8g2** (by oliver) and **Adafruit NeoPixel**.
    Board: Tools > Board > esp32 > **ESP32C3 Dev Module**, and Tools > USB CDC On Boot > **Enabled** to see its messages.
 7. **For the real-time clock:** in Manage Libraries install **RTClib** (by Adafruit).
+8. **For images, GIFs and the visualizer:** in Manage Libraries install **AnimatedGIF** (by Larry Bank).
+   Then download https://github.com/pschatzmann/ESP32-A2DP/archive/refs/heads/main.zip (don't unzip it) and add it with
+   Sketch > Include Library > Add .ZIP Library. When compiling, its warning "AudioTools library is not included first or installed"
+   is expected: our code sends the sound to the amp itself.
 
 ### 2. Get the code
 ```
@@ -82,7 +88,8 @@ git clone https://github.com/iotprojectmatrix/Smart-Matrix-Project.git
 * Light sensor - automatic brightness
 * WiFi game controller (CS-NETA-WiFi board: its own ESP32-C3, joystick, 2 buttons, battery) - games, sends its input to the display wirelessly
 * Rotary knob (wheel button) - setting the timer
-* Speaker + small amplifier - reminder alarms and game sound
+* Speaker + small amplifier - reminder alarms and game sound, and the Bluetooth speaker for the visualizer.
+  Assumed: MAX98357A I2S amp, BCLK = GPIO 32, LRC = GPIO 33, DIN = GPIO 2 (in `ESP32/parameters.h`), 4-8 ohm speaker, powered from the same 5 V charger
 * SD card - storing images and GIFs
 
 ### Power (important)
