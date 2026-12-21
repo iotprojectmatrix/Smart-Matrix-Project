@@ -48,6 +48,12 @@ every <input type="number" name="sec" min="1" max="600" value="%SLIDESEC%" style
 <form action="/gif">
 %GIFS%
 </form>
+<form action="/gifslideshow">
+<label><input type="checkbox" name="on" value="1"%GSLIDEON%> Slideshow</label>
+every <input type="number" name="sec" min="1" max="600" value="%GSLIDESEC%" style="width:4em"> s
+<small>(a GIF finishes before the next one starts)</small><br>
+%GSLIDEPICKS%<button>Save</button>
+</form>
 <input type="file" id="gpick" accept="image/gif"%GIFFULL%>
 <div id="editor" hidden>
 <p><small>Drag the square to choose what the panel shows.</small></p>

@@ -58,7 +58,7 @@ ClockFeature clockFeature(&rtcClock, themes[0]);
 ImageStore imageStore(LittleFS, "/img");
 ImageStore gifStore(LittleFS, "/gif");
 ImageFeature imageFeature(imageStore);
-WebSlideshow slideshow;
+WebSlideshow slideshow, gifSlideshow;
 GifFeature gifFeature(gifStore);
 TextFeature textFeature;
 ReminderFeature reminderFeature(&rtcClock);
@@ -268,17 +268,31 @@ void loadImages() {
   slideshow.seconds = settings.getInt("slideSec", slideshow.seconds);
   slideshow.picks = settings.getString("slidePicks", slideshow.picks);
   imageFeature.setSlideshow(slideshow.on, slideshow.seconds, slideshow.picks);
-  webSetSlideshow(slideshow);
+  webSetSlideshow(WEB_IMAGE, slideshow);
+  gifSlideshow.on = settings.getBool("gslideOn", gifSlideshow.on);
+  gifSlideshow.seconds = settings.getInt("gslideSec", gifSlideshow.seconds);
+  gifSlideshow.picks = settings.getString("gslidePicks", gifSlideshow.picks);
+  gifFeature.setSlideshow(gifSlideshow.on, gifSlideshow.seconds, gifSlideshow.picks);
+  webSetSlideshow(WEB_GIF, gifSlideshow);
 }
 
 void checkWebSlideshow() {
   if (imageFeature.takeChanged()) webSetImages(WEB_IMAGE, imageStore.list(), imageFeature.shown());
-  if (!webTakeSlideshow(slideshow)) return;
-  imageFeature.setSlideshow(slideshow.on, slideshow.seconds, slideshow.picks);
-  settings.putBool("slideOn", slideshow.on);
-  settings.putInt("slideSec", slideshow.seconds);
-  settings.putString("slidePicks", slideshow.picks);
-  if (slideshow.on) showFeature(&imageFeature);
+  if (gifFeature.takeChanged()) webSetImages(WEB_GIF, gifStore.list(), gifFeature.shown());
+  if (webTakeSlideshow(WEB_IMAGE, slideshow)) {
+    imageFeature.setSlideshow(slideshow.on, slideshow.seconds, slideshow.picks);
+    settings.putBool("slideOn", slideshow.on);
+    settings.putInt("slideSec", slideshow.seconds);
+    settings.putString("slidePicks", slideshow.picks);
+    if (slideshow.on) showFeature(&imageFeature);
+  }
+  if (webTakeSlideshow(WEB_GIF, gifSlideshow)) {
+    gifFeature.setSlideshow(gifSlideshow.on, gifSlideshow.seconds, gifSlideshow.picks);
+    settings.putBool("gslideOn", gifSlideshow.on);
+    settings.putInt("gslideSec", gifSlideshow.seconds);
+    settings.putString("gslidePicks", gifSlideshow.picks);
+    if (gifSlideshow.on) showFeature(&gifFeature);
+  }
 }
 
 // While an upload comes in, the panel says so and the running feature waits

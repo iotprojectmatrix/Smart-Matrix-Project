@@ -59,5 +59,5 @@ WebReminderAction webTakeReminderAction();
 void webSetStores(ImageStore *images, ImageStore *gifs);   // where the lists find each file's size
 void webSetImages(WebMedia kind, const std::vector<String> &names, const String &shown);
 WebImageAction webTakeImageAction();
-void webSetSlideshow(const WebSlideshow &slideshow);
-bool webTakeSlideshow(WebSlideshow &slideshow);
+void webSetSlideshow(WebMedia kind, const WebSlideshow &slideshow);
+bool webTakeSlideshow(WebMedia kind, WebSlideshow &slideshow);
