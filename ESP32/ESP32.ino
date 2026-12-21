@@ -323,6 +323,28 @@ void showUploading(bool gif, size_t bytes) {
   panel->print(line);
 }
 
+// The board crashed again right after a restart: show why and wait for BOOT, instead of restarting forever.
+// Nothing else starts (no WiFi, no features). The page's Board section has the full report afterwards.
+void stopAfterCrashes(const char *reason) {
+  Serial.printf("Board: crashed again right after a restart (%s). Stopped: press BOOT to try again.\n", reason);
+  panel->clearScreen();
+  panel->setFont(nullptr);
+  panel->setTextSize(1);
+  panel->setTextWrap(false);
+  const char *lines[] = {"CRASHED", reason, "BOOT:", "TRY AGAIN"};
+  const int y[] = {12, 26, 42, 52};
+  const uint16_t colors[] = {panel->color565(255, 40, 40), panel->color565(255, 200, 0), panel->color565(90, 90, 110),
+                             panel->color565(90, 90, 110)};
+  for (int i = 0; i < 4; i++) {
+    panel->setTextColor(colors[i]);
+    panel->setCursor((panel->width() - 6 * (int)strlen(lines[i])) / 2, y[i]);   // 6 px per character
+    panel->print(lines[i]);
+  }
+  while (digitalRead(BOOT_BUTTON) == HIGH) delay(20);
+  boardStatusForgetCrashes();
+  ESP.restart();
+}
+
 // The pieces stopped coming (the page was closed, the connection dropped): bring back the running feature
 void checkUploadTimeout() {
   if (!uploading || millis() - lastPieceMs < 10000) return;
@@ -455,6 +477,7 @@ void setup() {
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
 
   setupPanel();
+  if (const char *reason = boardStatusCrashLoop()) stopAfterCrashes(reason);
   settings.begin("matrix");
   setTimeZone(constrain(settings.getInt("zone", 0), 0, ZONE_COUNT - 1));   // local time for every clock source
   loadText();   // the text last sent from the web page

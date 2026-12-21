@@ -17,6 +17,7 @@ RTC_NOINIT_ATTR static uint32_t crashMagic, crashCore, crashTraceLen, crashTrace
 RTC_NOINIT_ATTR static char crashReason[64], crashTask[16];
 RTC_NOINIT_ATTR static uint32_t failCount, failSize, failUptime;
 RTC_NOINIT_ATTR static char failTask[16];
+RTC_NOINIT_ATTR static uint32_t crashesInARow;   // crashes, each within a minute of the start before it
 static const uint32_t MAGIC = 0x4D454D31;
 static const uint32_t CRASH_MAGIC = 0x43525348;
 
@@ -24,6 +25,8 @@ static std::mutex lock;
 static Preferences saved;   // the last crash report, kept in flash until the page's Clear button
 static String lastCrash, lastCrashAt;
 static bool crashNeedsDate = false;
+static const char *loopReason = nullptr;   // set when the board crashed again right after a restart
+static const uint32_t CRASH_FORGET_MS = 60000;   // running this long without a crash: the next crash is a new one
 static String before;    // the memory before the last restart, "" if unknown
 static String problem;   // the last problem, "" if none
 static bool saving = false;
@@ -104,6 +107,9 @@ void boardStatusBegin() {
   saved.begin("board");
   bool crashed = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT ||
                  why == ESP_RST_BROWNOUT;
+  // Crashed again within a minute of the last start: setup() stops and shows why, instead of restarting forever
+  crashesInARow = crashed && kept ? crashesInARow + 1 : 0;
+  if (crashesInARow >= 2) loopReason = why == ESP_RST_BROWNOUT ? "POWER DIP" : failCount ? "NO MEMORY" : "ERROR";
   if (crashed) {   // write it down in flash: the page shows it even after a power cut
     String report = String("Started after ") + startReason() + ".";
     if (kept) report += " It had been running for " + duration(keptUptime / 1000) + (before.length() ? "; " + before : "") + ".";
@@ -145,6 +151,7 @@ void boardStatusUpdate() {
   keptLowFree = ESP.getMinFreeHeap();
   keptLowBlock = lowBlock;
   keptUptime = millis();
+  if (crashesInARow && keptUptime > CRASH_FORGET_MS) crashesInARow = 0;
 
   // The crash report gets the date once the clock knows it (the internet time comes a little after the start)
   time_t now = time(nullptr);
@@ -201,4 +208,12 @@ void boardStatusClearCrash() {
   saved.remove("crashAt");
   std::lock_guard<std::mutex> guard(lock);
   lastCrash = lastCrashAt = "";
+}
+
+const char *boardStatusCrashLoop() {
+  return loopReason;
+}
+
+void boardStatusForgetCrashes() {
+  crashesInARow = 0;
 }

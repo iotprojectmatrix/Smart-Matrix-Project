@@ -13,3 +13,6 @@ void boardStatusUploadDone();                  // the board finished with an upl
 void boardStatusProblem(const String &text);   // shown on the web page, and printed
 void boardStatusStep(const char *step);        // what the board is doing now: after a crash, the page says what it was
 void boardStatusClearCrash();                  // forgets the saved crash report (the page's Clear button)
+// Crashed again within a minute of the last restart: why ("NO MEMORY", "POWER DIP" or "ERROR"), else nullptr
+const char *boardStatusCrashLoop();
+void boardStatusForgetCrashes();               // BOOT was pressed on the stop screen: the next start is a normal one
