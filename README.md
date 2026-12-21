@@ -66,6 +66,8 @@ git clone https://github.com/iotprojectmatrix/Smart-Matrix-Project.git
    Open the `.ino` with File > Open, for example `Unit Tests/matrix_color_test/matrix_color_test.ino`.
    Open it inside the cloned repo: the sketches read their pins and settings from `ESP32/parameters.h`.
 2. Tools > Board > esp32 > **ESP32 Dev Module**.
+   For the firmware (`ESP32/ESP32.ino`) also pick Tools > Partition Scheme > **No OTA (2MB APP/2MB SPIFFS)**:
+   the firmware (with the game) doesn't fit the default. The first upload after changing it erases the stored images and GIFs.
 3. Plug the ESP32 in with a micro-USB **data** cable and pick its port under Tools > Port.
    Not sure which port? Unplug the board: the port that disappears is the ESP32.
 4. Click **Upload** (the arrow). If it stays on `Connecting...`, hold the **BOOT** button on the board until the upload starts.
