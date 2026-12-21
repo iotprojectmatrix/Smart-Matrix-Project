@@ -28,6 +28,7 @@
 #include "src/features/timer/TimerFeature.h"
 #include "src/features/stopwatch/StopwatchFeature.h"
 #include "src/web/WebControl.h"
+#include "src/BoardStatus.h"
 
 MatrixPanel_I2S_DMA *panel;   // THE panel: created once in setup(), shared by every feature
 
@@ -79,6 +80,9 @@ void startFeature(int index) {
   current = index;
   panel->clearScreen();
   Serial.printf("Feature: %s\n", features[current]->name());
+  char step[40];
+  snprintf(step, sizeof(step), "showing the %s", features[current]->name());
+  boardStatusStep(step);
   features[current]->begin(panel);
 }
 
@@ -387,6 +391,7 @@ void checkSerial() {
 void setup() {
   Serial.begin(115200);
   Serial.setTimeout(100);
+  boardStatusBegin();
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
 
   setupPanel();
@@ -408,6 +413,7 @@ void setup() {
 }
 
 void loop() {
+  boardStatusUpdate();
   checkBootButton();
   checkSerial();
   checkWiFi();

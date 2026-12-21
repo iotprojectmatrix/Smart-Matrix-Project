@@ -7,6 +7,7 @@
 #include <mutex>
 #include "WebControl.h"
 #include "WebPage.h"
+#include "../BoardStatus.h"
 #include "../features/text/TextAssets.h"
 
 #define WEB_NAME "smartmatrix"
@@ -378,6 +379,13 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
       editReminder(request);
     }
     request->redirect("/");
+  });
+
+  // The board's health for the page: uptime, why it started, memory, storage, the last problem
+  // /status?clear=crash forgets the saved crash report
+  server.on("/status", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (request->hasParam("clear")) boardStatusClearCrash();
+    request->send(200, "application/json", boardStatusJson());
   });
 
   serveImages("/image", WEB_IMAGE);

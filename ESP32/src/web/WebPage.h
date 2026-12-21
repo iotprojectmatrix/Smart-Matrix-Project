@@ -376,6 +376,16 @@ function writeGif(list) {
   return new Uint8Array(out);
 }
 
+// The board's health (see BoardStatus.cpp), or null if it doesn't answer
+async function boardStatus() {
+  try {
+    const r = await fetch('/status', {cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined});
+    return r.ok ? await r.json() : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function upload(body) {
   const name = source.files[0].name.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 24) || path.slice(1);
   for (let at = 0; at < body.length;) {
@@ -451,6 +461,40 @@ Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 <button name="do" value="toggle">Start / pause</button>
 <button name="do" value="reset">Reset</button>
 </form>
+
+<h2>Board</h2>
+<p id="board"><small>Checking...</small></p>
+<script>
+function duration(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) - 60 * h;
+  return h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s';
+}
+
+let boardTimer;
+let lastBoard = null;   // kept while the board can't be reached, so a crash report stays on the page
+async function showBoard() {
+  clearTimeout(boardTimer);
+  const s = await boardStatus();
+  if (s) lastBoard = s;
+  const b = lastBoard;
+  board.innerHTML = !b ? "<small>Can't reach the board.</small>" : '<small>' +
+    (s ? '' : "<b>Can't reach the board now.</b> What it said last:<br>") +
+    (b.crash ? '<b>Last crash' + (b.crashAt ? ' (' + b.crashAt + ')' : '') + ':</b> ' + b.crash +
+               ' <button type="button" onclick="clearCrash()">Clear</button><br>' : '') +
+    'Running for ' + duration(b.uptime) + ', started after ' + b.started + '.' +
+    (b.before ? ' Before that start: ' + b.before + '.' : '') +
+    '<br>Memory: ' + b.free + ' KB free, biggest block ' + b.block + ' KB, lowest since start ' + b.lowest + ' KB.' +
+    (b.failed ? '<br>Since the start, ' + b.failed + '.' : '') +
+    '<br>Storage: ' + b.used + ' of ' + b.total + ' KB used.' +
+    (b.problem ? '<br>Last problem: ' + b.problem : '') + '</small>';
+  boardTimer = setTimeout(showBoard, s ? 5000 : 2000);
+}
+async function clearCrash() {
+  try { await fetch('/status?clear=crash'); } catch (e) {}
+  showBoard();
+}
+showBoard();
+</script>
 </body>
 </html>
 )html";
