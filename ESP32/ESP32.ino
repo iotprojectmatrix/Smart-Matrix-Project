@@ -281,6 +281,39 @@ void checkWebSlideshow() {
   if (slideshow.on) showFeature(&imageFeature);
 }
 
+// While an upload comes in, the panel says so and the running feature waits
+bool uploading = false;
+uint32_t lastPieceMs = 0;
+
+void showUploading(bool gif, size_t bytes) {
+  if (!uploading) {
+    uploading = true;
+    boardStatusStep(gif ? "receiving a GIF" : "receiving an image");
+    panel->clearScreen();
+    panel->setFont(nullptr);
+    panel->setTextSize(1);
+    panel->setTextWrap(false);
+  }
+  lastPieceMs = millis();
+  char line[12];
+  snprintf(line, sizeof(line), "%s %u KB", gif ? "GIF" : "IMAGE", (unsigned)(bytes / 1024));
+  panel->fillRect(0, 20, panel->width(), 24, 0);
+  panel->setTextColor(panel->color565(255, 255, 255));
+  panel->setCursor((panel->width() - 6 * 9) / 2, 20);   // "UPLOADING": 9 characters, 6 px each
+  panel->print("UPLOADING");
+  panel->setTextColor(panel->color565(120, 120, 120));
+  panel->setCursor((panel->width() - 6 * (int)strlen(line)) / 2, 34);
+  panel->print(line);
+}
+
+// The pieces stopped coming (the page was closed, the connection dropped): bring back the running feature
+void checkUploadTimeout() {
+  if (!uploading || millis() - lastPieceMs < 10000) return;
+  uploading = false;
+  boardStatusUploadDone();
+  startFeature(current);
+}
+
 void checkWebImage() {
   WebImageAction todo = webTakeImageAction();
   if (todo.what == WEB_IMAGE_NONE) return;
@@ -291,10 +324,13 @@ void checkWebImage() {
   if (active && gif) feature->end();   // a playing GIF keeps its file open
   bool show = todo.what == WEB_IMAGE_SHOW;
   if (todo.what == WEB_IMAGE_SAVE) {
+    showUploading(gif, todo.at + todo.len);
     show = store.write(todo.name, todo.at, todo.data, todo.len, todo.last);
     free(todo.data);
-    if (!show) Serial.printf("%s: %s not saved, storage full?\n", gif ? "GIF" : "Image", todo.name.c_str());
-    else if (!todo.last) return;
+    if (!show) boardStatusProblem(String(gif ? "GIF " : "Image ") + todo.name + " not saved: writing to the flash failed (" +
+                                  String(LittleFS.usedBytes() / 1024) + " of " + String(LittleFS.totalBytes() / 1024) + " KB used)");
+    else if (!todo.last) return;   // more pieces to come
+    uploading = false;
   }
   if (todo.what == WEB_IMAGE_DELETE) store.remove(todo.name);
   if (show) {
@@ -306,8 +342,11 @@ void checkWebImage() {
   if (restart) {   // an image already on the panel crossfades instead
     for (int i = 0; i < FEATURE_COUNT; i++)
       if (features[i] == feature) startFeature(i);
+  } else if (todo.what == WEB_IMAGE_SAVE) {
+    startFeature(current);   // bring back what the UPLOADING screen covered
   }
   webSetImages(todo.kind, store.list(), gif ? gifFeature.shown() : imageFeature.shown());
+  if (todo.what == WEB_IMAGE_SAVE) boardStatusUploadDone();   // the last piece, or one that failed
 }
 
 void checkWebReminders() {
@@ -400,6 +439,9 @@ void setup() {
   loadText();   // the text last sent from the web page
   loadReminders();
   if (!LittleFS.begin(true)) Serial.println("Images and GIFs: flash storage didn't start");
+  for (ImageStore *store : {&imageStore, &gifStore})
+    if (store->removeLeftover()) Serial.println("Images and GIFs: removed an upload that never finished");
+  webSetStores(&imageStore, &gifStore);
   loadImages();
   setupWiFi();
   ntpSync.begin(zoneRules[currentZone]);
@@ -419,7 +461,8 @@ void loop() {
   checkWiFi();
   checkWeb();
   ntpSync.update();
-  features[current]->update();
+  checkUploadTimeout();
+  if (!uploading) features[current]->update();
   checkAlerts();
   drawReminderDots();
 }

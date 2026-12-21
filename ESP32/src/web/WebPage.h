@@ -376,6 +376,8 @@ function writeGif(list) {
   return new Uint8Array(out);
 }
 
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
 // The board's health (see BoardStatus.cpp), or null if it doesn't answer
 async function boardStatus() {
   try {
@@ -386,15 +388,46 @@ async function boardStatus() {
   }
 }
 
+// The connection broke during an upload: did the board restart, or can't it be reached?
+async function lost(started) {
+  state.textContent = 'Connection lost, checking the board...';
+  for (let i = 0; i < 15; i++) {   // a restart takes a few seconds
+    await wait(1000);
+    const s = await boardStatus();
+    if (!s) continue;
+    if (s.uptime * 1000 < Date.now() - started)
+      return 'Upload failed: the board restarted, after ' + s.started + '.' +
+             (s.before ? ' Before the restart: ' + s.before + '.' : '');
+    return 'Upload failed: the connection dropped, but the board kept running. Memory: ' + s.free +
+           ' KB free, biggest block ' + s.block + ' KB. Try again.';
+  }
+  return "Upload failed: can't reach the board. Check that it's on and on the same WiFi as this device.";
+}
+
 async function upload(body) {
+  const started = Date.now(), pieces = Math.ceil(body.length / PIECE);
   const name = source.files[0].name.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 24) || path.slice(1);
   for (let at = 0; at < body.length;) {
+    state.textContent = 'Uploading... piece ' + (Math.floor(at / PIECE) + 1) + ' of ' + pieces;
     const piece = body.subarray(at, at + PIECE), more = at + piece.length < body.length;
-    const r = await fetch(path + '?name=' + name + '&at=' + at + (more ? '&more=1' : ''),
-                          {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: piece});
-    if (r.status == 503) await new Promise(done => setTimeout(done, 30));
+    let r;
+    try {
+      r = await fetch(path + '?name=' + name + '&at=' + at + (more ? '&more=1' : ''),
+                      {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: piece});
+    } catch (e) {
+      return state.textContent = await lost(started);
+    }
+    if (r.status == 503) await wait(30);
     else if (!r.ok) return state.textContent = await r.text();
     else at += piece.length;
+  }
+  state.textContent = 'Saving...';
+  for (let i = 0; i < 100; i++) {   // until the board has written the last piece
+    const s = await boardStatus();
+    if (!s) return state.textContent = await lost(started);
+    if (s.problem) return state.textContent = s.problem;
+    if (!s.saving) break;
+    await wait(100);
   }
   location.reload();
 }
@@ -418,7 +451,7 @@ send.onclick = () => {
       }));
     }
   }
-  upload(body).catch(() => state.textContent = 'Upload failed, check that the display is on');
+  upload(body).catch(e => state.textContent = 'Upload failed: ' + e.message);
 };
 </script>
 

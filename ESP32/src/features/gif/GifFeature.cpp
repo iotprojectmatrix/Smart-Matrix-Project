@@ -1,4 +1,6 @@
+#include <new>
 #include "GifFeature.h"
+#include "../../BoardStatus.h"
 
 static File file;
 static MatrixPanel_I2S_DMA *target;
@@ -31,7 +33,15 @@ static void drawLine(GIFDRAW *d) {
 void GifFeature::begin(MatrixPanel_I2S_DMA *panel) {
   target = panel;
   file = store.open(gif);
-  player = new AnimatedGIF;
+  player = new (std::nothrow) AnimatedGIF;   // about 24 KB in one piece
+  if (!player) {
+    end();
+    showText(panel, "NO MEMORY");
+    boardStatusProblem("GIF not played: the board is low on memory (biggest free block " +
+                       String(ESP.getMaxAllocHeap() / 1024) + " KB, the GIF player needs " +
+                       String(sizeof(AnimatedGIF) / 1024) + " KB)");
+    return;
+  }
   player->begin(GIF_PALETTE_RGB565_LE);
   if (!file || !player->open("", openFile, closeFile, readFile, seekFile, drawLine)) {
     end();

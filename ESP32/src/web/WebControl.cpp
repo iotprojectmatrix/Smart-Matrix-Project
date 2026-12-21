@@ -1,5 +1,6 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
+#include <LittleFS.h>
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <algorithm>
@@ -47,6 +48,7 @@ struct MediaList {
   String shown;
 };
 static MediaList media[2];   // WEB_IMAGE, WEB_GIF
+static ImageStore *stores[2] = {nullptr, nullptr};
 static WebImageAction imageAction;
 static WebImageAction upload;   // the last piece taken, so the next one follows it
 static WebSlideshow slideshow;
@@ -177,7 +179,7 @@ static void editReminder(AsyncWebServerRequest *request) {
   remindersChanged = true;
 }
 
-// The HTTP status for the page: 200 taken, 409 no room, 503 busy (send it again), 400 anything else
+// The HTTP status for the page: 200 taken, 409 no room, 413 too big, 503 busy (send it again), 400 anything else
 static int takeImageAction(const WebImageAction &todo) {
   std::lock_guard<std::mutex> lock(imageLock);
   if (imageAction.what != WEB_IMAGE_NONE) return 503;
@@ -189,7 +191,9 @@ static int takeImageAction(const WebImageAction &todo) {
     bool follows = todo.at == 0 || (upload.kind == todo.kind && upload.name == todo.name && !upload.last &&
                                     upload.at + upload.len == todo.at);
     bool fits = todo.kind == WEB_GIF ? todo.at + todo.len <= ImageStore::GIF_BYTES : todo.len == ImageStore::BYTES && todo.last;
-    if (!follows || !fits) return 400;
+    if (!follows) return 400;
+    if (!fits) return 413;
+    if (todo.at == 0) boardStatusUploadStart();
     upload = todo;
     if (todo.last && listed == m.names.end()) m.names.push_back(todo.name);
   }
@@ -206,10 +210,13 @@ static String imageList(WebMedia kind) {
   for (const String &name : m.names) {
     String n = escaped(name);
     html += "<button name=\"show\" value=\"" + n + "\">" + n + "</button> <button name=\"del\" value=\"" + n + "\">Delete</button>";
+    if (stores[kind]) html += " " + String((stores[kind]->size(name) + 1023) / 1024) + " KB";
     if (name == m.shown) html += " &lt; on now";
     html += "<br>\n";
   }
   if (m.names.size() >= ImageStore::MAX_IMAGES) html += "<small>Delete one to add another.</small><br>\n";
+  html += "<small>" + String((LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024) +
+          " KB of storage left (images and GIFs share it)</small><br>\n";
   return html;
 }
 
@@ -229,6 +236,17 @@ static String slideshowField(const String &name) {
             (slideshow.picks.indexOf("/" + n + "/") >= 0 ? " checked" : "") + ">" + e + "</label> ";
   }
   return html.length() ? html + "<br>\n" : html;
+}
+
+// What the page shows when an upload piece isn't taken
+static String uploadMessage(int status, const WebImageAction &todo) {
+  if (status == 200 || status == 503) return String();
+  if (status == 409) return "Not saved: 3 at most, delete one first";
+  if (status == 413) return todo.kind == WEB_GIF ? "Not saved: the GIF is too big (" + String(ImageStore::GIF_BYTES / 1024) +
+                                                   " KB at most)" : String("Not saved: the image isn't 64x64");
+  if (status == 500) return "Upload failed: the board is low on memory (biggest free block " +
+                            String(ESP.getMaxAllocHeap() / 1024) + " KB, each piece needs " + String(todo.len / 1024) + " KB)";
+  return "Upload failed: a piece got lost on the way, or the name isn't allowed. Try again.";
 }
 
 // /image?show=cat  /image?del=cat  POST /image?name=cat&at=0 with the file as the body, in pieces, &more=1 on all but
@@ -255,9 +273,10 @@ static void serveImages(const char *path, WebMedia kind) {
       todo.len = request->contentLength();
       todo.last = !request->hasParam("more");
       todo.data = (uint8_t *)request->_tempObject;
-      int status = todo.data ? takeImageAction(todo) : 400;
+      // no data: the piece was too big, or there was no memory to keep it
+      int status = todo.data ? takeImageAction(todo) : todo.len > UPLOAD_PIECE ? 400 : 500;
       if (status == 200) request->_tempObject = nullptr;
-      request->send(status, "text/plain", status == 409 ? "Not saved: 3 at most, delete one first" : status == 400 ? "Upload failed" : "");
+      request->send(status, "text/plain", uploadMessage(status, todo));
     },
     nullptr,
     [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
@@ -505,6 +524,12 @@ WebImageAction webTakeImageAction() {
   WebImageAction todo = imageAction;
   imageAction = {};
   return todo;
+}
+
+void webSetStores(ImageStore *images, ImageStore *gifs) {
+  std::lock_guard<std::mutex> lock(imageLock);
+  stores[WEB_IMAGE] = images;
+  stores[WEB_GIF] = gifs;
 }
 
 void webSetSlideshow(const WebSlideshow &newSlideshow) {
