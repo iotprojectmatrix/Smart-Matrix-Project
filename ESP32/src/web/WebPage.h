@@ -48,6 +48,12 @@ every <input type="number" name="sec" min="1" max="600" value="%SLIDESEC%" style
 <form action="/gif">
 %GIFS%
 </form>
+<form action="/gifslideshow">
+<label><input type="checkbox" name="on" value="1"%GSLIDEON%> Slideshow</label>
+every <input type="number" name="sec" min="1" max="600" value="%GSLIDESEC%" style="width:4em"> s
+<small>(a GIF finishes before the next one starts)</small><br>
+%GSLIDEPICKS%<button>Save</button>
+</form>
 <input type="file" id="gpick" accept="image/gif"%GIFFULL%>
 <div id="editor" hidden>
 <p><small>Drag the square to choose what the panel shows.</small></p>
@@ -376,17 +382,62 @@ function writeGif(list) {
   return new Uint8Array(out);
 }
 
+const wait = ms => new Promise(done => setTimeout(done, ms));
+
+// The board's health (see BoardStatus.cpp), or null if it doesn't answer
+async function boardStatus() {
+  try {
+    const r = await fetch('/status', {cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined});
+    return r.ok ? await r.json() : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// The connection broke during an upload: did the board restart, or can't it be reached?
+async function lost(started) {
+  state.textContent = 'Connection lost, checking the board...';
+  for (let i = 0; i < 15; i++) {   // a restart takes a few seconds
+    await wait(1000);
+    const s = await boardStatus();
+    if (!s) continue;
+    if (s.uptime * 1000 < Date.now() - started)
+      return 'Upload failed: the board restarted, after ' + s.started + '.' +
+             (s.before ? ' Before the restart: ' + s.before + '.' : '');
+    return 'Upload failed: the connection dropped, but the board kept running. Memory: ' + s.free +
+           ' KB free, biggest block ' + s.block + ' KB. Try again.';
+  }
+  return "Upload failed: can't reach the board. Check that it's on and on the same WiFi as this device.";
+}
+
 async function upload(body) {
+  const started = Date.now(), pieces = Math.ceil(body.length / PIECE);
   const name = source.files[0].name.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 24) || path.slice(1);
   for (let at = 0; at < body.length;) {
+    state.textContent = 'Uploading... piece ' + (Math.floor(at / PIECE) + 1) + ' of ' + pieces;
     const piece = body.subarray(at, at + PIECE), more = at + piece.length < body.length;
-    const r = await fetch(path + '?name=' + name + '&at=' + at + (more ? '&more=1' : ''),
-                          {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: piece});
-    if (r.status == 503) await new Promise(done => setTimeout(done, 30));
+    let r;
+    try {
+      r = await fetch(path + '?name=' + name + '&at=' + at + (more ? '&more=1' : ''),
+                      {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: piece});
+    } catch (e) {
+      return state.textContent = await lost(started);
+    }
+    if (r.status == 503) await wait(30);
     else if (!r.ok) return state.textContent = await r.text();
     else at += piece.length;
   }
-  location.reload();
+  state.textContent = 'Saving...';
+  for (let i = 0; i < 100; i++) {   // until the board has written the last piece
+    const s = await boardStatus();
+    if (!s) return state.textContent = await lost(started);
+    if (s.problem) return state.textContent = s.problem;
+    if (!s.saving) break;
+    await wait(100);
+  }
+  editor.hidden = true;
+  pick.value = gpick.value = '';
+  refresh(await (await fetch('/')).text());
 }
 
 send.onclick = () => {
@@ -408,8 +459,49 @@ send.onclick = () => {
       }));
     }
   }
-  upload(body).catch(() => state.textContent = 'Upload failed, check that the display is on');
+  upload(body).catch(e => state.textContent = 'Upload failed: ' + e.message);
 };
+
+// A form someone has typed or clicked in, and not sent yet: refreshing leaves it alone
+document.addEventListener('input', e => { if (e.target.form) e.target.form.dataset.typed = '1'; });
+
+// Buttons send their form in the background and then refresh the forms, so the page doesn't
+// reload and jump back to the top
+document.addEventListener('submit', async e => {
+  const form = e.target;
+  e.preventDefault();
+  const data = new FormData(form);
+  if (e.submitter && e.submitter.name) data.append(e.submitter.name, e.submitter.value);
+  delete form.dataset.typed;   // sent, so it can show the board's copy
+  try {
+    const r = await fetch(form.action + '?' + new URLSearchParams(data));
+    refresh(await r.text());
+  } catch (err) {
+    board.textContent = "Can't reach the board. Check that it's on and on the same WiFi as this device.";
+  }
+});
+
+// Puts the forms of a fresh copy of the page in place of the old ones, except the ones being typed in.
+// auto: the board changed by itself (a reminder rang, the slideshow moved on...), not after a button here.
+function refresh(html, auto) {
+  const fresh = new DOMParser().parseFromString(html, 'text/html');
+  const keep = f => f.dataset.typed || f.contains(document.activeElement) && document.activeElement.matches('textarea, input[type=text], input:not([type])');
+  // The reminders come as whole parts: how many forms they have changes
+  for (const id of ['alerts', 'reminders']) {
+    const now = document.getElementById(id), next = fresh.getElementById(id);
+    if (now && next && ![...now.querySelectorAll('form')].some(keep)) now.replaceWith(next);
+  }
+  // The other forms are the same ones in the same order
+  const others = d => [...d.querySelectorAll('form')].filter(f => !f.closest('#alerts, #reminders'));
+  const now = others(document), next = others(fresh);
+  if (now.length != next.length) return auto || location.reload();
+  now.forEach((f, i) => { if (!keep(f)) f.replaceWith(next[i]); });
+  for (const id of ['pick', 'gpick']) document.getElementById(id).disabled = fresh.getElementById(id).disabled;
+  if (!auto) {
+    lastPage = null;   // the page is fresh: the next status doesn't need another refresh
+    showBoard();
+  }
+}
 </script>
 
 <h2>Text</h2>
@@ -424,7 +516,8 @@ Scroll speed: %TEXTSPEEDS%<br>
 Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 
 <h2>Reminders</h2>
-%REMINDERS%
+<div id="alerts">%ALERTS%</div>
+<div id="reminders">%REMINDERS%</div>
 <p><small>Tick no day to ring once.</small></p>
 
 <h2>Timer</h2>
@@ -439,6 +532,7 @@ Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 <form action="/timer">
 <input type="number" name="h" min="0" max="9" placeholder="hours" style="width:5em">
 <input type="number" name="min" min="0" max="599" placeholder="minutes" style="width:6em">
+<input type="number" name="s" min="0" max="59" placeholder="seconds" style="width:6em">
 <button>Set</button>
 </form>
 <form action="/timer">
@@ -451,6 +545,50 @@ Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 <button name="do" value="toggle">Start / pause</button>
 <button name="do" value="reset">Reset</button>
 </form>
+
+<h2>Board</h2>
+<p id="board"><small>Checking...</small></p>
+<script>
+function duration(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) - 60 * h;
+  return h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s';
+}
+
+let boardTimer;
+let lastBoard = null;   // kept while the board can't be reached, so a crash report stays on the page
+let lastPage = null;    // the board's fingerprint of what the page shows
+// Every 2 seconds: the board's health, and whether something on the page changed on the board by itself
+async function showBoard() {
+  clearTimeout(boardTimer);
+  const s = await boardStatus();
+  if (s) {
+    if (lastPage !== null && s.page !== lastPage) refreshPage();
+    lastPage = s.page;
+    lastBoard = s;
+  }
+  const b = lastBoard;
+  board.innerHTML = !b ? "<small>Can't reach the board.</small>" : '<small>' +
+    (s ? '' : "<b>Can't reach the board now.</b> What it said last:<br>") +
+    (b.crash ? '<b>Last crash' + (b.crashAt ? ' (' + b.crashAt + ')' : '') + ':</b> ' + b.crash +
+               ' <button type="button" onclick="clearCrash()">Clear</button><br>' : '') +
+    'Running for ' + duration(b.uptime) + ', started after ' + b.started + '.' +
+    (b.before ? ' Before that start: ' + b.before + '.' : '') +
+    '<br>Memory: ' + b.free + ' KB free, biggest block ' + b.block + ' KB, lowest since start ' + b.lowest + ' KB.' +
+    (b.failed ? '<br>Since the start, ' + b.failed + '.' : '') +
+    '<br>Storage: ' + b.used + ' of ' + b.total + ' KB used.' +
+    (b.problem ? '<br>Last problem: ' + b.problem : '') + '</small>';
+  boardTimer = setTimeout(showBoard, s && document.hidden ? 15000 : 2000);
+}
+async function refreshPage() {
+  try { refresh(await (await fetch('/', {cache: 'no-store'})).text(), true); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) showBoard(); });
+async function clearCrash() {
+  try { await fetch('/status?clear=crash'); } catch (e) {}
+  showBoard();
+}
+showBoard();
+</script>
 </body>
 </html>
 )html";

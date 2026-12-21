@@ -11,6 +11,8 @@ static const int TIME_Y = 20;   // size 2: rows 20-35
 // The seconds dial: a ring of exactly 60 pixels, rows 45-62, one more lit each second, the seconds inside
 static const float DIAL_X = 31.5f, DIAL_Y = 53.5f, DIAL_R = 9;
 static const int DIAL_TEXT_Y = 50;
+// Low power: the time alone, in the middle
+static const int LOW_POWER_TIME_Y = 24;
 
 void DigitalTheme::begin(MatrixPanel_I2S_DMA *panel) {
     panel->setFont(nullptr);
@@ -49,6 +51,16 @@ void DigitalTheme::update(MatrixPanel_I2S_DMA *panel, const struct tm &now) {
     if (now.tm_sec == lastSecond) return;   // redraw once a second
     bool firstDraw = lastSecond < 0;
     lastSecond = now.tm_sec;
+
+    if (lowPower) {   // only the time: the date and the seconds dial would light more pixels
+        char time[sizeof(lastTime)];
+        snprintf(time, sizeof(time), "%02d:%02d", now.tm_hour % 100, now.tm_min % 100);
+        if (firstDraw || strcmp(time, lastTime) != 0) {
+            printCentered(panel, time, LOW_POWER_TIME_Y, 2, color);
+            strcpy(lastTime, time);
+        }
+        return;
+    }
 
     char date[sizeof(lastDate)];
     snprintf(date, sizeof(date), "%s %d %s", DAYS[now.tm_wday % 7], now.tm_mday, MONTHS[now.tm_mon % 12]);

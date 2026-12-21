@@ -56,7 +56,8 @@ void webSetReminders(const ReminderList &list);   // what the reminder forms sho
 bool webTakeReminders(ReminderList &list);        // true once for each change made on the page
 void webSetReminderAlerts(const ReminderAlert *alerts, int count);   // ringing, missed and snoozed, with their buttons
 WebReminderAction webTakeReminderAction();
+void webSetStores(ImageStore *images, ImageStore *gifs);   // where the lists find each file's size
 void webSetImages(WebMedia kind, const std::vector<String> &names, const String &shown);
 WebImageAction webTakeImageAction();
-void webSetSlideshow(const WebSlideshow &slideshow);
-bool webTakeSlideshow(WebSlideshow &slideshow);
+void webSetSlideshow(WebMedia kind, const WebSlideshow &slideshow);
+bool webTakeSlideshow(WebMedia kind, WebSlideshow &slideshow);

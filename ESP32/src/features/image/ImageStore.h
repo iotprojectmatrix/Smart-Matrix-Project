@@ -16,6 +16,11 @@ public:
   bool load(const String &name, uint16_t *pixels);
   File open(const String &name) { return fs.open(path(name)); }
   bool remove(const String &name);
+  size_t size(const String &name) {   // in bytes, 0 if there's no such file
+    File file = fs.open(path(name));
+    return file ? file.size() : 0;
+  }
+  bool removeLeftover() { return fs.remove(path(".part")); }   // the start of an upload that never finished
   std::vector<String> list();
 
 private:

@@ -28,6 +28,7 @@
 #include "src/features/timer/TimerFeature.h"
 #include "src/features/stopwatch/StopwatchFeature.h"
 #include "src/web/WebControl.h"
+#include "src/BoardStatus.h"
 
 MatrixPanel_I2S_DMA *panel;   // THE panel: created once in setup(), shared by every feature
 
@@ -36,9 +37,10 @@ RtcClock rtcClock;
 NtpSync ntpSync(&rtcClock);
 MarioTheme marioTheme;
 DigitalTheme digitalTheme;
+DigitalTheme lowPowerTheme(0xF800, true);   // pure red, the time only
 SpaceTheme spaceTheme;
-ClockTheme *themes[] = {&marioTheme, &digitalTheme, &spaceTheme};
-const char *themeLabels[] = {"Mario", "Digital", "Space"};
+ClockTheme *themes[] = {&marioTheme, &digitalTheme, &spaceTheme, &lowPowerTheme};
+const char *themeLabels[] = {"Mario", "Digital", "Space", "Digital (low power)"};
 const int THEME_COUNT = sizeof(themes) / sizeof(themes[0]);
 int currentTheme = 0;
 
@@ -56,7 +58,7 @@ ClockFeature clockFeature(&rtcClock, themes[0]);
 ImageStore imageStore(LittleFS, "/img");
 ImageStore gifStore(LittleFS, "/gif");
 ImageFeature imageFeature(imageStore);
-WebSlideshow slideshow;
+WebSlideshow slideshow, gifSlideshow;
 GifFeature gifFeature(gifStore);
 TextFeature textFeature;
 ReminderFeature reminderFeature(&rtcClock);
@@ -78,6 +80,9 @@ void startFeature(int index) {
   current = index;
   panel->clearScreen();
   Serial.printf("Feature: %s\n", features[current]->name());
+  char step[40];
+  snprintf(step, sizeof(step), "showing the %s", features[current]->name());
+  boardStatusStep(step);
   features[current]->begin(panel);
 }
 
@@ -263,17 +268,64 @@ void loadImages() {
   slideshow.seconds = settings.getInt("slideSec", slideshow.seconds);
   slideshow.picks = settings.getString("slidePicks", slideshow.picks);
   imageFeature.setSlideshow(slideshow.on, slideshow.seconds, slideshow.picks);
-  webSetSlideshow(slideshow);
+  webSetSlideshow(WEB_IMAGE, slideshow);
+  gifSlideshow.on = settings.getBool("gslideOn", gifSlideshow.on);
+  gifSlideshow.seconds = settings.getInt("gslideSec", gifSlideshow.seconds);
+  gifSlideshow.picks = settings.getString("gslidePicks", gifSlideshow.picks);
+  gifFeature.setSlideshow(gifSlideshow.on, gifSlideshow.seconds, gifSlideshow.picks);
+  webSetSlideshow(WEB_GIF, gifSlideshow);
 }
 
 void checkWebSlideshow() {
   if (imageFeature.takeChanged()) webSetImages(WEB_IMAGE, imageStore.list(), imageFeature.shown());
-  if (!webTakeSlideshow(slideshow)) return;
-  imageFeature.setSlideshow(slideshow.on, slideshow.seconds, slideshow.picks);
-  settings.putBool("slideOn", slideshow.on);
-  settings.putInt("slideSec", slideshow.seconds);
-  settings.putString("slidePicks", slideshow.picks);
-  if (slideshow.on) showFeature(&imageFeature);
+  if (gifFeature.takeChanged()) webSetImages(WEB_GIF, gifStore.list(), gifFeature.shown());
+  if (webTakeSlideshow(WEB_IMAGE, slideshow)) {
+    imageFeature.setSlideshow(slideshow.on, slideshow.seconds, slideshow.picks);
+    settings.putBool("slideOn", slideshow.on);
+    settings.putInt("slideSec", slideshow.seconds);
+    settings.putString("slidePicks", slideshow.picks);
+    if (slideshow.on) showFeature(&imageFeature);
+  }
+  if (webTakeSlideshow(WEB_GIF, gifSlideshow)) {
+    gifFeature.setSlideshow(gifSlideshow.on, gifSlideshow.seconds, gifSlideshow.picks);
+    settings.putBool("gslideOn", gifSlideshow.on);
+    settings.putInt("gslideSec", gifSlideshow.seconds);
+    settings.putString("gslidePicks", gifSlideshow.picks);
+    if (gifSlideshow.on) showFeature(&gifFeature);
+  }
+}
+
+// While an upload comes in, the panel says so and the running feature waits
+bool uploading = false;
+uint32_t lastPieceMs = 0;
+
+void showUploading(bool gif, size_t bytes) {
+  if (!uploading) {
+    uploading = true;
+    boardStatusStep(gif ? "receiving a GIF" : "receiving an image");
+    panel->clearScreen();
+    panel->setFont(nullptr);
+    panel->setTextSize(1);
+    panel->setTextWrap(false);
+  }
+  lastPieceMs = millis();
+  char line[12];
+  snprintf(line, sizeof(line), "%s %u KB", gif ? "GIF" : "IMAGE", (unsigned)(bytes / 1024));
+  panel->fillRect(0, 20, panel->width(), 24, 0);
+  panel->setTextColor(panel->color565(255, 255, 255));
+  panel->setCursor((panel->width() - 6 * 9) / 2, 20);   // "UPLOADING": 9 characters, 6 px each
+  panel->print("UPLOADING");
+  panel->setTextColor(panel->color565(120, 120, 120));
+  panel->setCursor((panel->width() - 6 * (int)strlen(line)) / 2, 34);
+  panel->print(line);
+}
+
+// The pieces stopped coming (the page was closed, the connection dropped): bring back the running feature
+void checkUploadTimeout() {
+  if (!uploading || millis() - lastPieceMs < 10000) return;
+  uploading = false;
+  boardStatusUploadDone();
+  startFeature(current);
 }
 
 void checkWebImage() {
@@ -286,10 +338,13 @@ void checkWebImage() {
   if (active && gif) feature->end();   // a playing GIF keeps its file open
   bool show = todo.what == WEB_IMAGE_SHOW;
   if (todo.what == WEB_IMAGE_SAVE) {
+    showUploading(gif, todo.at + todo.len);
     show = store.write(todo.name, todo.at, todo.data, todo.len, todo.last);
     free(todo.data);
-    if (!show) Serial.printf("%s: %s not saved, storage full?\n", gif ? "GIF" : "Image", todo.name.c_str());
-    else if (!todo.last) return;
+    if (!show) boardStatusProblem(String(gif ? "GIF " : "Image ") + todo.name + " not saved: writing to the flash failed (" +
+                                  String(LittleFS.usedBytes() / 1024) + " of " + String(LittleFS.totalBytes() / 1024) + " KB used)");
+    else if (!todo.last) return;   // more pieces to come
+    uploading = false;
   }
   if (todo.what == WEB_IMAGE_DELETE) store.remove(todo.name);
   if (show) {
@@ -301,8 +356,11 @@ void checkWebImage() {
   if (restart) {   // an image already on the panel crossfades instead
     for (int i = 0; i < FEATURE_COUNT; i++)
       if (features[i] == feature) startFeature(i);
+  } else if (todo.what == WEB_IMAGE_SAVE) {
+    startFeature(current);   // bring back what the UPLOADING screen covered
   }
   webSetImages(todo.kind, store.list(), gif ? gifFeature.shown() : imageFeature.shown());
+  if (todo.what == WEB_IMAGE_SAVE) boardStatusUploadDone();   // the last piece, or one that failed
 }
 
 void checkWebReminders() {
@@ -386,6 +444,7 @@ void checkSerial() {
 void setup() {
   Serial.begin(115200);
   Serial.setTimeout(100);
+  boardStatusBegin();
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
 
   setupPanel();
@@ -394,6 +453,9 @@ void setup() {
   loadText();   // the text last sent from the web page
   loadReminders();
   if (!LittleFS.begin(true)) Serial.println("Images and GIFs: flash storage didn't start");
+  for (ImageStore *store : {&imageStore, &gifStore})
+    if (store->removeLeftover()) Serial.println("Images and GIFs: removed an upload that never finished");
+  webSetStores(&imageStore, &gifStore);
   loadImages();
   setupWiFi();
   ntpSync.begin(zoneRules[currentZone]);
@@ -407,12 +469,14 @@ void setup() {
 }
 
 void loop() {
+  boardStatusUpdate();
   checkBootButton();
   checkSerial();
   checkWiFi();
   checkWeb();
   ntpSync.update();
-  features[current]->update();
+  checkUploadTimeout();
+  if (!uploading) features[current]->update();
   checkAlerts();
   drawReminderDots();
 }

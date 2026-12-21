@@ -33,6 +33,7 @@ A real-time clock module keeps the time correct even without WiFi, and a light s
 * RTClib (by Adafruit) - for the DS3231 real-time clock
 * ESP Async WebServer (by ESP32Async) - version 3.12.1 - for the web control page
 * Async TCP (by ESP32Async) - version 3.6.1 - needed by ESP Async WebServer
+* AnimatedGIF (by Larry Bank) - version 2.2.3 - for the GIF feature
 
 ## Getting started (after cloning the repo)
 
@@ -52,6 +53,8 @@ A real-time clock module keeps the time correct even without WiFi, and a light s
 6. **Only for the WiFi controller firmware:** in Manage Libraries install **U8g2** (by oliver) and **Adafruit NeoPixel**.
    Board: Tools > Board > esp32 > **ESP32C3 Dev Module**, and Tools > USB CDC On Boot > **Enabled** to see its messages.
 7. **For the real-time clock:** in Manage Libraries install **RTClib** (by Adafruit).
+8. **For the firmware (`ESP32/ESP32.ino`):** in Manage Libraries install **AnimatedGIF** (by Larry Bank), version **2.2.3**,
+   plus the web server libraries listed above.
 
 ### 2. Get the code
 ```
