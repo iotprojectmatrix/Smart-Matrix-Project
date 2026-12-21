@@ -2,7 +2,7 @@
 // Styles are picked on the web page. With no sound the bars settle and stop; with nobody connected it shows
 // how to pair.
 #pragma once
-#include "../../Feature.h"
+#include "../../ESP32/src/Feature.h"
 #include "VisualizerAssets.h"
 
 class VisualizerFeature : public Feature {

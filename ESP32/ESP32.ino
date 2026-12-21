@@ -2,8 +2,7 @@
   Smart Matrix Display: firmware for the display's ESP32.
   Sets up the panel and WiFi once, then runs one feature at a time (the contract is in src/Feature.h).
 
-  BOOT button: show and dismiss reminders, open the visualizer from the "music?" pop-up, or switch to the next feature.
-  Bluetooth: phones pair with "Smart Matrix" (BT_NAME) and play music; the visualizer shows it.
+  BOOT button: show and dismiss reminders, or switch to the next feature.
   Serial Monitor (115200): type  set YYYY-MM-DD HH:MM:SS  to set the RTC clock (local time).
   WiFi: copy SECRETS_template.h to SECRETS.h and fill in your WiFi name and password.
 */
@@ -28,8 +27,6 @@
 #include "src/features/reminder/ReminderFeature.h"
 #include "src/features/timer/TimerFeature.h"
 #include "src/features/stopwatch/StopwatchFeature.h"
-#include "src/features/visualizer/VisualizerFeature.h"
-#include "src/features/visualizer/BluetoothAudio.h"
 #include "src/web/WebControl.h"
 
 MatrixPanel_I2S_DMA *panel;   // THE panel: created once in setup(), shared by every feature
@@ -65,13 +62,10 @@ TextFeature textFeature;
 ReminderFeature reminderFeature(&rtcClock);
 TimerFeature timerFeature;
 StopwatchFeature stopwatchFeature;
-VisualizerFeature visualizerFeature;
-MusicPrompt musicPrompt;
-int visualizerStyle = 0;
 
 Feature *features[] = {&clockFeature, &imageFeature, &gifFeature, &textFeature,
-                       &timerFeature, &stopwatchFeature, &visualizerFeature, &reminderFeature, &musicPrompt};
-const char *modeLabels[] = {"Clock", "Image", "GIF", "Text", "Timer", "Stopwatch", "Visualizer"};
+                       &timerFeature, &stopwatchFeature, &reminderFeature};
+const char *modeLabels[] = {"Clock", "Image", "GIF", "Text", "Timer", "Stopwatch"};
 const int FEATURE_COUNT = sizeof(features) / sizeof(features[0]);
 const int MODE_COUNT = sizeof(modeLabels) / sizeof(modeLabels[0]);
 const int START_FEATURE = 0;   // the clock
@@ -156,8 +150,7 @@ void checkWiFi() {
   }
 }
 
-// Short press: dismiss the reminder on the panel, show a missed one, open the visualizer from the
-// "music?" pop-up, or go to the next mode
+// Short press: dismiss the reminder on the panel, show a missed one, or go to the next mode
 void checkBootButton() {
   static bool wasDown = false;
   static uint32_t lastChange = 0;
@@ -165,9 +158,7 @@ void checkBootButton() {
   if (down == wasDown || millis() - lastChange < 50) return;   // no change, or still bouncing
   wasDown = down;
   lastChange = millis();
-  if (!down || reminderFeature.boot()) return;
-  if (features[current] == &musicPrompt) showFeature(&visualizerFeature);
-  else startFeature((current + 1) % MODE_COUNT);
+  if (down && !reminderFeature.boot()) startFeature((current + 1) % MODE_COUNT);
 }
 
 void setTimeZone(int zone) {
@@ -209,28 +200,6 @@ void drawReminderDots() {
   }
   shown = dots;
   reminderFeature.drawDots(panel);
-}
-
-// Music started over Bluetooth while another mode is on: offer the visualizer for a few seconds (BOOT = yes).
-// Asks once; after that only when the music has been quiet for a while and starts again.
-void checkMusic() {
-  static bool asked = false;
-  if (BluetoothAudio::quietForMs() > VIS_PROMPT_REASK_MS) asked = false;
-  if (asked || BluetoothAudio::soundForMs() < VIS_PROMPT_AFTER_MS) return;
-  if (features[current] == &visualizerFeature) { asked = true; return; }   // already watching it
-  if (alertFrom >= 0 || features[current]->alerting()) return;             // TIME UP or a reminder first: ask after
-  asked = true;
-  startAlert(&musicPrompt);
-}
-
-void checkWebVisualizer() {
-  int style = webTakeVisualizerStyle();
-  if (style < 0) return;
-  visualizerStyle = style;
-  visualizerFeature.setStyle(style);
-  settings.putInt("visStyle", style);
-  showFeature(&visualizerFeature);
-  Serial.printf("Visualizer style: %s\n", VIS_STYLE_LABELS[style]);
 }
 
 // Timer buttons on the web page: any of them also brings the timer onto the panel
@@ -390,7 +359,6 @@ void checkWeb() {
   checkWebReminders();
   checkWebImage();
   checkWebSlideshow();
-  checkWebVisualizer();
 
   WebStopwatch todo = webTakeStopwatch();
   if (todo == WEB_STOPWATCH_NONE) return;
@@ -428,11 +396,6 @@ void setup() {
   if (!LittleFS.begin(true)) Serial.println("Images and GIFs: flash storage didn't start");
   loadImages();
   setupWiFi();
-  visualizerStyle = constrain(settings.getInt("visStyle", 0), 0, VIS_STYLE_COUNT - 1);
-  visualizerFeature.setStyle(visualizerStyle);
-  if (!BluetoothAudio::begin(BT_NAME, AMP_BCLK_PIN, AMP_LRC_PIN, AMP_DIN_PIN))
-    Serial.println("Speaker: output didn't start (the visualizer still works, silently)");
-  Serial.printf("Bluetooth: pair with \"%s\"\n", BT_NAME);
   ntpSync.begin(zoneRules[currentZone]);
   struct tm now;
   if (!rtcClock.begin()) Serial.println("RTC: not found (check its wiring)");
@@ -441,7 +404,6 @@ void setup() {
   startFeature(START_FEATURE);
   webBegin(modeLabels, MODE_COUNT, &current, themeLabels, THEME_COUNT, &currentTheme);
   webAddTimeZones(zoneLabels, ZONE_COUNT, &currentZone);
-  webAddVisualizerStyles(VIS_STYLE_LABELS, VIS_STYLE_COUNT, &visualizerStyle);
 }
 
 void loop() {
@@ -452,6 +414,5 @@ void loop() {
   ntpSync.update();
   features[current]->update();
   checkAlerts();
-  checkMusic();
   drawReminderDots();
 }

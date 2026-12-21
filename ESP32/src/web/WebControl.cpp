@@ -17,13 +17,12 @@ struct ButtonList {
   int count = 0;
   const int *current = nullptr;
 };
-static ButtonList features, themes, zones, visStyles;
+static ButtonList features, themes, zones;
 
 // Written by the server task, read by loop()
 static std::atomic<int> pendingFeature(-1);
 static std::atomic<int> pendingTheme(-1);
 static std::atomic<int> pendingZone(-1);
-static std::atomic<int> pendingVisStyle(-1);
 static std::atomic<int> pendingStopwatch(WEB_STOPWATCH_NONE);
 static std::atomic<int> pendingClock(WEB_CLOCK_NONE);
 static std::atomic<int> pendingTimer(WEB_TIMER_NONE);
@@ -271,7 +270,6 @@ static String fillPage(const String &name) {
   if (name == "MODES") return buttons(features);
   if (name == "THEMES") return buttons(themes);
   if (name == "ZONES") return buttons(zones);
-  if (name == "VISSTYLES") return buttons(visStyles);
   if (name == "REMINDERS") return reminderForms();
   if (name == "IMAGES") return imageList(WEB_IMAGE);
   if (name == "IMAGEFULL") return imageFull(WEB_IMAGE);
@@ -311,9 +309,6 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
   });
   server.on("/timezone", HTTP_GET, [](AsyncWebServerRequest *request) {
     takeIndex(request, zones.count, pendingZone);
-  });
-  server.on("/visualizer", HTTP_GET, [](AsyncWebServerRequest *request) {
-    takeIndex(request, visStyles.count, pendingVisStyle);
   });
 
   server.on("/stopwatch", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -413,10 +408,6 @@ void webAddTimeZones(const char *const *labels, int count, const int *current) {
   zones = {labels, count, current};
 }
 
-void webAddVisualizerStyles(const char *const *labels, int count, const int *current) {
-  visStyles = {labels, count, current};
-}
-
 void webUpdate() {
   static bool started = false;
   if (started || WiFi.status() != WL_CONNECTED) return;
@@ -435,10 +426,6 @@ int webTakeFeature() {
 
 int webTakeTimeZone() {
   return pendingZone.exchange(-1);
-}
-
-int webTakeVisualizerStyle() {
-  return pendingVisStyle.exchange(-1);
 }
 
 int webTakeTheme() {

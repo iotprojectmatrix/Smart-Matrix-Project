@@ -427,12 +427,6 @@ Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 %REMINDERS%
 <p><small>Tick no day to ring once.</small></p>
 
-<h2>Visualizer</h2>
-<form action="/visualizer">
-%VISSTYLES%
-</form>
-<p><small>Pair your phone or laptop with "Smart Matrix" over Bluetooth and play music.</small></p>
-
 <h2>Timer</h2>
 <form action="/timer">
 <button name="sec" value="10">10 sec (test)</button>
