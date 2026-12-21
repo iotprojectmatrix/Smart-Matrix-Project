@@ -15,11 +15,15 @@
        A controller used with a PS4 or a PC since then must be paired again.
     3. Left stick or D-pad: walk. Down: look down. X: jump. OPTIONS: pause. SHARE: new game.
   The light bar grows brighter with the coins and flashes for each new one. The controller rumbles when the
-  player dies. The Serial Monitor shows the free memory every 10 seconds.
+  player dies. The Serial Monitor shows the free memory and a speed line every 10 seconds:
+    Speed: <n> frames/s, slowest frame <n> ms. Controller: <n> updates/s, longest wait <n> ms
+  "longest wait" is the longest time without news from the controller. Over about 50 ms, the input feels late.
 
   Pass criteria:
   - The game starts on the panel, and walking, jumping, looking down, pause and new game all work.
   - The light bar flashes on a coin, and the controller rumbles when the player dies.
+  - The player turns at once when the stick goes from left to right, and every X press jumps (also one
+    pressed just before landing). The speed line's longest wait stays in the tens of ms, not hundreds.
   - After turning the controller off (hold PS for 10 s) and on again, the game continues where it was.
 */
 
@@ -36,7 +40,8 @@
 #define PANEL_PINS {25, 26, 27, 14, 12, 13, 23, 19, 5, 17, 18, 4, 15, 16}   // R1 G1 B1 R2 G2 B2 A B C D E LAT OE CLK
 
 #define FRAME_MS   16     // about 60 frames a second
-#define STICK      200    // how far the left stick must be pushed (of 512) to walk or look down
+#define STICK      128    // how far the left stick must be pushed (of 512) to walk or look down
+#define JUMP_EARLY_MS 100 // X pressed this long before the player lands still jumps
 #define FLASH_MS   150    // the light bar's flash for a new coin
 #define RUMBLE_MS  250    // the rumble when the player dies
 
@@ -49,7 +54,17 @@ uint32_t lastFrame = 0;
 int coins = 0, deaths = 0;
 uint32_t flashUntil = 0;
 int lightShown = -1;   // the light bar's last brightness (-1: not set yet)
-bool shareWasDown = false;
+
+// The controller is read on every pass of loop() and while the frame goes to the panel, not only once a frame,
+// so a short press is never missed. These keep the presses until the next frame uses them.
+bool xWasDown = false, optionsWasDown = false, shareWasDown = false;
+bool jumpWaiting = false;     // X was pressed: the next frames try to jump with it
+uint32_t jumpPressedAt = 0;
+bool jumpGiven = false;       // what the game got for X in the last frame
+bool pauseWaiting = false, newGameWaiting = false;
+
+// Speed check, printed every 10 s
+uint32_t frames = 0, slowestFrame = 0, reports = 0, longestWait = 0, lastReport = 0;
 
 void printMemory(const char *when) {
   Serial.printf("Memory (%s): %u KB free, biggest block %u KB, lowest so far %u KB\n", when,
@@ -74,12 +89,16 @@ void onConnected(ControllerPtr ctl) {
   pad = ctl;
   lightShown = -1;   // set the light bar again
   lastFrame = millis();
+  lastReport = 0;
+  // Stop looking for other controllers: the search shares the radio with this one and makes its input late
+  BP32.enableNewBluetoothConnections(false);
   Serial.printf("Bluetooth: %s connected, battery %d%%\n", ctl->getModelName().c_str(), ctl->battery() * 100 / 255);
 }
 
 void onDisconnected(ControllerPtr ctl) {
   if (ctl != pad) return;
   pad = nullptr;
+  BP32.enableNewBluetoothConnections(true);   // look again, so it can come back
   Serial.println("Bluetooth: controller disconnected. Press PS to come back, the game waits.");
 }
 
@@ -96,6 +115,27 @@ void updateLightBar() {
   if (level == lightShown) return;   // only send changes: Bluetooth is slow
   lightShown = level;
   pad->setColorLED(level, level * 2 / 3, 0);
+}
+
+// Reads the controller's buttons and keeps the presses for the next frame
+void pollController() {
+  BP32.update();   // this can also connect or disconnect the controller
+  if (!pad || !pad->hasData()) return;
+  uint32_t now = millis();
+  reports++;
+  if (lastReport && now - lastReport > longestWait) longestWait = now - lastReport;
+  lastReport = now;
+
+  bool x = pad->a(), options = pad->miscStart(), share = pad->miscSelect();
+  if (x && !xWasDown) {
+    jumpWaiting = true;
+    jumpPressedAt = now;
+  }
+  if (options && !optionsWasDown) pauseWaiting = true;
+  if (share && !shareWasDown) newGameWaiting = true;
+  xWasDown = x;
+  optionsWasDown = options;
+  shareWasDown = share;
 }
 
 void setup() {
@@ -127,7 +167,7 @@ void setup() {
 }
 
 void loop() {
-  BP32.update();
+  pollController();
   if (!ready) return delay(100);
 
   if (!pad || !pad->isConnected()) {   // the game waits for the controller
@@ -143,21 +183,31 @@ void loop() {
   if (gap > 50) gap = 50;   // after a wait, don't jump ahead
   lastFrame = now;
 
-  bool share = pad->miscSelect();
-  if (share && !shareWasDown) newGame();
-  shareWasDown = share;
+  if (newGameWaiting) newGame();   // SHARE
+  newGameWaiting = false;
 
   GameInput in = {};   // up does nothing: jumping is X, as with the WiFi controller
   uint8_t d = pad->dpad();
   in.left = (d & DPAD_LEFT) || pad->axisX() < -STICK;
   in.right = (d & DPAD_RIGHT) || pad->axisX() > STICK;
   in.down = (d & DPAD_DOWN) || pad->axisY() > STICK;
-  in.jump = pad->a();             // X on the DualShock
-  in.pause = pad->miscStart();    // OPTIONS
+  // X: the game jumps when X goes down while the player stands. A press is given to the game as
+  // down, up, down... for JUMP_EARLY_MS, so a short press, or one just before landing, still jumps.
+  bool jump = xWasDown;
+  if (jumpWaiting && now - jumpPressedAt <= JUMP_EARLY_MS) jump = !jumpGiven;
+  else jumpWaiting = false;
+  in.jump = jumpGiven = jump;
+  in.pause = pauseWaiting || optionsWasDown;   // OPTIONS
+  pauseWaiting = false;
   game_update(gap / 1000.0f, in);
   game_draw(frame);
-  for (int y = 0; y < SCREEN_H; y++)
+  for (int y = 0; y < SCREEN_H; y++) {
     for (int x = 0; x < SCREEN_W; x++) panel->drawPixel(x, y, frame[y * SCREEN_W + x]);
+    if (y % 16 == 15) pollController();   // don't wait for the whole frame to read the controller
+  }
+  frames++;
+  if (millis() - now > slowestFrame) slowestFrame = millis() - now;
+  if (!pad) return;   // it disconnected while the frame was sent
 
   if (game_coins() > coins) flashUntil = now + FLASH_MS;
   coins = game_coins();
@@ -167,7 +217,13 @@ void loop() {
 
   static uint32_t lastMemory = 0;
   if (now - lastMemory >= 10000) {
+    uint32_t seconds = lastMemory ? (now - lastMemory) / 1000 : 0;
     lastMemory = now;
     printMemory("every 10 s");
+    if (seconds)
+      Serial.printf("Speed: %u frames/s, slowest frame %u ms. Controller: %u updates/s, longest wait %u ms\n",
+                    (unsigned)(frames / seconds), (unsigned)slowestFrame, (unsigned)(reports / seconds),
+                    (unsigned)longestWait);
+    frames = slowestFrame = reports = longestWait = 0;
   }
 }
