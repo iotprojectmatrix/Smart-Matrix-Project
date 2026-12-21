@@ -462,6 +462,9 @@ send.onclick = () => {
   upload(body).catch(e => state.textContent = 'Upload failed: ' + e.message);
 };
 
+// A form someone has typed or clicked in, and not sent yet: refreshing leaves it alone
+document.addEventListener('input', e => { if (e.target.form) e.target.form.dataset.typed = '1'; });
+
 // Buttons send their form in the background and then refresh the forms, so the page doesn't
 // reload and jump back to the top
 document.addEventListener('submit', async e => {
@@ -469,6 +472,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   const data = new FormData(form);
   if (e.submitter && e.submitter.name) data.append(e.submitter.name, e.submitter.value);
+  delete form.dataset.typed;   // sent, so it can show the board's copy
   try {
     const r = await fetch(form.action + '?' + new URLSearchParams(data));
     refresh(await r.text());
@@ -477,14 +481,26 @@ document.addEventListener('submit', async e => {
   }
 });
 
-// Puts the forms of a fresh copy of the page in place of the old ones
-function refresh(html) {
+// Puts the forms of a fresh copy of the page in place of the old ones, except the ones being typed in.
+// auto: the board changed by itself (a reminder rang, the slideshow moved on...), not after a button here.
+function refresh(html, auto) {
   const fresh = new DOMParser().parseFromString(html, 'text/html');
-  const now = document.querySelectorAll('form'), next = fresh.querySelectorAll('form');
-  if (now.length != next.length) return location.reload();
-  now.forEach((f, i) => f.replaceWith(next[i]));
+  const keep = f => f.dataset.typed || f.contains(document.activeElement) && document.activeElement.matches('textarea, input[type=text], input:not([type])');
+  // The reminders come as whole parts: how many forms they have changes
+  for (const id of ['alerts', 'reminders']) {
+    const now = document.getElementById(id), next = fresh.getElementById(id);
+    if (now && next && ![...now.querySelectorAll('form')].some(keep)) now.replaceWith(next);
+  }
+  // The other forms are the same ones in the same order
+  const others = d => [...d.querySelectorAll('form')].filter(f => !f.closest('#alerts, #reminders'));
+  const now = others(document), next = others(fresh);
+  if (now.length != next.length) return auto || location.reload();
+  now.forEach((f, i) => { if (!keep(f)) f.replaceWith(next[i]); });
   for (const id of ['pick', 'gpick']) document.getElementById(id).disabled = fresh.getElementById(id).disabled;
-  showBoard();
+  if (!auto) {
+    lastPage = null;   // the page is fresh: the next status doesn't need another refresh
+    showBoard();
+  }
 }
 </script>
 
@@ -500,7 +516,8 @@ Scroll speed: %TEXTSPEEDS%<br>
 Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 
 <h2>Reminders</h2>
-%REMINDERS%
+<div id="alerts">%ALERTS%</div>
+<div id="reminders">%REMINDERS%</div>
 <p><small>Tick no day to ring once.</small></p>
 
 <h2>Timer</h2>
@@ -538,10 +555,16 @@ function duration(s) {
 
 let boardTimer;
 let lastBoard = null;   // kept while the board can't be reached, so a crash report stays on the page
+let lastPage = null;    // the board's fingerprint of what the page shows
+// Every 2 seconds: the board's health, and whether something on the page changed on the board by itself
 async function showBoard() {
   clearTimeout(boardTimer);
   const s = await boardStatus();
-  if (s) lastBoard = s;
+  if (s) {
+    if (lastPage !== null && s.page !== lastPage) refreshPage();
+    lastPage = s.page;
+    lastBoard = s;
+  }
   const b = lastBoard;
   board.innerHTML = !b ? "<small>Can't reach the board.</small>" : '<small>' +
     (s ? '' : "<b>Can't reach the board now.</b> What it said last:<br>") +
@@ -553,8 +576,12 @@ async function showBoard() {
     (b.failed ? '<br>Since the start, ' + b.failed + '.' : '') +
     '<br>Storage: ' + b.used + ' of ' + b.total + ' KB used.' +
     (b.problem ? '<br>Last problem: ' + b.problem : '') + '</small>';
-  boardTimer = setTimeout(showBoard, s ? 5000 : 2000);
+  boardTimer = setTimeout(showBoard, s && document.hidden ? 15000 : 2000);
 }
+async function refreshPage() {
+  try { refresh(await (await fetch('/', {cache: 'no-store'})).text(), true); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) showBoard(); });
 async function clearCrash() {
   try { await fetch('/status?clear=crash'); } catch (e) {}
   showBoard();

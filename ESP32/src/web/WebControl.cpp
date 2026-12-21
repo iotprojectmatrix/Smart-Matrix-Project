@@ -59,10 +59,12 @@ static const size_t UPLOAD_PIECE = 16384;
 static const char *const DAY_LETTERS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 
 // Button i of a list (one piece of the page)
+static int shownIndex(const ButtonList &list);
+
 static bool buttonPiece(const ButtonList &list, int i, String &html) {
   if (i >= list.count) return false;
   // A press loop() hasn't taken yet already counts, so the page shows it right away
-  int on = list.pending && *list.pending >= 0 ? (int)*list.pending : list.current ? *list.current : -1;
+  int on = shownIndex(list);
   html = "<button name=\"i\" value=\"" + String(i) + "\">" + list.labels[i] + "</button>";
   if (i == on) html += " &lt; on now";
   html += "<br>\n";
@@ -144,21 +146,22 @@ static String reminderAlert(const ReminderAlert &a) {
   return html + "</form>\n";
 }
 
-// The reminders part of the page, one piece at a time: each alert, then Dismiss all, then each reminder's form
-// and an empty one to add a reminder
-static bool reminderPiece(int i, String &html) {
+// The ringing, missed and snoozed reminders, one piece at a time: each alert, then Dismiss all
+static bool alertPiece(int i, String &html) {
   std::lock_guard<std::mutex> lock(reminderLock);
   if (i < alertCount) {
     html = reminderAlert(alerts[i]);
     return true;
   }
-  i -= alertCount;
-  if (i == 0) {
-    if (alertCount > 1) html = "<form action=\"/reminder\"><button name=\"do\" value=\"dismiss-all\">Dismiss all</button></form>\n";
-    if (alertCount > 0) html += "<br>\n";
-    return true;
-  }
-  i -= 1;
+  if (i > alertCount) return false;
+  if (alertCount > 1) html = "<form action=\"/reminder\"><button name=\"do\" value=\"dismiss-all\">Dismiss all</button></form>\n";
+  if (alertCount > 0) html += "<br>\n";
+  return true;
+}
+
+// The reminders' forms, one piece at a time, and an empty one to add a reminder
+static bool reminderPiece(int i, String &html) {
+  std::lock_guard<std::mutex> lock(reminderLock);
   int forms = reminders.count < REMINDER_MAX ? reminders.count + 1 : reminders.count;
   if (i >= forms) return false;
   html = reminderForm(i);
@@ -329,6 +332,7 @@ static void serveSlideshow(const char *path, WebMedia kind) {
 // Piece i of the page's %NAME% part. false = that part is done.
 // The long lists come one line at a time; the short parts are one piece.
 static bool pagePiece(const String &name, int i, String &html) {
+  if (name == "ALERTS") return alertPiece(i, html);
   if (name == "REMINDERS") return reminderPiece(i, html);
   if (name == "MODES") return buttonPiece(features, i, html);
   if (name == "THEMES") return buttonPiece(themes, i, html);
@@ -348,6 +352,58 @@ static bool pagePiece(const String &name, int i, String &html) {
     else if (name == "TEXTSCROLL") html = text.scroll ? " checked" : "";
   }
   return true;
+}
+
+// A number for everything the page shows: when the board changes something by itself (a reminder rings,
+// the slideshow moves on, an alert switches the feature), it changes, and the open page refreshes its forms
+static void mix(uint32_t &h, const void *data, size_t size) {
+  for (size_t i = 0; i < size; i++) h = (h ^ ((const uint8_t *)data)[i]) * 16777619u;
+}
+static void mix(uint32_t &h, const String &text) { mix(h, text.c_str(), text.length() + 1); }
+static void mix(uint32_t &h, int value) { mix(h, &value, sizeof(value)); }
+
+static int shownIndex(const ButtonList &list) {
+  return list.pending && *list.pending >= 0 ? (int)*list.pending : list.current ? *list.current : -1;
+}
+
+static uint32_t pageFingerprint() {
+  uint32_t h = 2166136261u;
+  mix(h, shownIndex(features));
+  mix(h, shownIndex(themes));
+  mix(h, shownIndex(zones));
+  {
+    std::lock_guard<std::mutex> lock(reminderLock);
+    mix(h, reminders.count);
+    for (int i = 0; i < reminders.count; i++) {
+      const Reminder &r = reminders.items[i];
+      mix(h, String(r.text));
+      mix(h, r.hour * 60 + r.minute);
+      mix(h, r.days);
+      mix(h, r.color);
+    }
+    mix(h, alertCount);
+    for (int i = 0; i < alertCount; i++) {
+      mix(h, (int)alerts[i].id);
+      mix(h, (int)alerts[i].state);
+      mix(h, alerts[i].untilHour * 60 + alerts[i].untilMinute);
+    }
+  }
+  {
+    std::lock_guard<std::mutex> lock(imageLock);
+    for (int kind = 0; kind < 2; kind++) {
+      for (const String &name : media[kind].names) mix(h, name);
+      mix(h, media[kind].shown);
+      mix(h, (int)slideshows[kind].on);
+      mix(h, slideshows[kind].seconds);
+      mix(h, slideshows[kind].picks);
+    }
+  }
+  std::lock_guard<std::mutex> lock(textLock);
+  mix(h, text.text);
+  mix(h, text.color);
+  mix(h, text.speed);
+  mix(h, (int)text.scroll);
+  return h;
 }
 
 // The page goes out in pieces, as fast as the connection takes them, so it never needs much memory:
@@ -500,7 +556,10 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
   // /status?clear=crash forgets the saved crash report
   server.on("/status", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (request->hasParam("clear")) boardStatusClearCrash();
-    request->send(200, "application/json", boardStatusJson());
+    String json = boardStatusJson();   // {...}: add the page's fingerprint at the end
+    json.remove(json.length() - 1);
+    json += ",\"page\":" + String(pageFingerprint()) + "}";
+    request->send(200, "application/json", json);
   });
 
   serveImages("/image", WEB_IMAGE);
