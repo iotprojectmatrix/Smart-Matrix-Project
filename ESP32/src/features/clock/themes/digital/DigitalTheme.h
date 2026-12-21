@@ -4,6 +4,9 @@
 class DigitalTheme : public ClockTheme {
 public:
     explicit DigitalTheme(uint16_t color = 0x07FF) : color(color) {} // cyan by default
+    // Low power: only the time, in pure red. For when the panel gets little power (a laptop port, or no
+    // power cable): red LEDs need the least voltage, and fewer lit pixels need less current.
+    DigitalTheme(uint16_t color, bool lowPower) : color(color), lowPower(lowPower) {}
 
     void begin(MatrixPanel_I2S_DMA *panel) override;
     void update(MatrixPanel_I2S_DMA *panel, const struct tm &now) override;
@@ -16,6 +19,7 @@ private:
     static uint16_t dimmed(uint16_t rgb565, uint8_t percent);
 
     uint16_t color;
+    bool lowPower = false;
     int lastSecond = -1;
     char lastDate[12] = "";
     char lastTime[8] = "";

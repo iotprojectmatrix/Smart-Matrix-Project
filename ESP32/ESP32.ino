@@ -36,9 +36,10 @@ RtcClock rtcClock;
 NtpSync ntpSync(&rtcClock);
 MarioTheme marioTheme;
 DigitalTheme digitalTheme;
+DigitalTheme lowPowerTheme(0xF800, true);   // pure red, the time only
 SpaceTheme spaceTheme;
-ClockTheme *themes[] = {&marioTheme, &digitalTheme, &spaceTheme};
-const char *themeLabels[] = {"Mario", "Digital", "Space"};
+ClockTheme *themes[] = {&marioTheme, &digitalTheme, &spaceTheme, &lowPowerTheme};
+const char *themeLabels[] = {"Mario", "Digital", "Space", "Digital (low power)"};
 const int THEME_COUNT = sizeof(themes) / sizeof(themes[0]);
 int currentTheme = 0;
 
