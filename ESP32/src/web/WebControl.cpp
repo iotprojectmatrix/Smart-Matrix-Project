@@ -105,6 +105,7 @@ static String textSpeeds() {
 }
 
 // One form for reminder i. i == count: an empty one, to add a reminder.
+// The time is a text box, not <input type="time">: that one shows AM/PM in many browsers.
 static String reminderForm(int i) {
   bool adding = i == reminders.count;
   Reminder r = adding ? Reminder{"", 8, 0, 0, REMINDER_DEFAULT_COLOR} : reminders.items[i];
@@ -112,7 +113,8 @@ static String reminderForm(int i) {
   snprintf(at, sizeof(at), "%02d:%02d", r.hour, r.minute);
   String html = "<form action=\"/reminder\"><input type=\"hidden\" name=\"i\" value=\"" + String(i) + "\">\n" +
                 "<input name=\"t\" maxlength=\"" + String(REMINDER_TEXT_CHARS) + "\" required placeholder=\"Take pills\" value=\"" +
-                escaped(r.text) + "\"> <input type=\"time\" name=\"at\" required value=\"" + at + "\"><br>\n";
+                escaped(r.text) + "\"> <input name=\"at\" required size=\"5\" maxlength=\"5\" placeholder=\"HH:MM\" "
+                "pattern=\"([01]?[0-9]|2[0-3]):[0-5][0-9]\" title=\"24-hour time, like 08:30 or 21:05\" value=\"" + at + "\"><br>\n";
   for (int d = 0; d < 7; d++)
     html += "<label><input type=\"checkbox\" name=\"d" + String(d) + "\"" + (r.days >> d & 1 ? " checked" : "") + ">" +
             DAY_LETTERS[d] + "</label>";
