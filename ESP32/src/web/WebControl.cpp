@@ -58,16 +58,15 @@ static const size_t UPLOAD_PIECE = 16384;
 
 static const char *const DAY_LETTERS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 
-static String buttons(const ButtonList &list) {
+// Button i of a list (one piece of the page)
+static bool buttonPiece(const ButtonList &list, int i, String &html) {
+  if (i >= list.count) return false;
   // A press loop() hasn't taken yet already counts, so the page shows it right away
   int on = list.pending && *list.pending >= 0 ? (int)*list.pending : list.current ? *list.current : -1;
-  String html;
-  for (int i = 0; i < list.count; i++) {
-    html += "<button name=\"i\" value=\"" + String(i) + "\">" + list.labels[i] + "</button>";
-    if (i == on) html += " &lt; on now";
-    html += "<br>\n";
-  }
-  return html;
+  html = "<button name=\"i\" value=\"" + String(i) + "\">" + list.labels[i] + "</button>";
+  if (i == on) html += " &lt; on now";
+  html += "<br>\n";
+  return true;
 }
 
 // The typed text, safe inside <textarea>. % too: the page filler would take it for a %NAME%
@@ -89,16 +88,16 @@ static String radio(const char *name, int value, bool checked, const String &lab
          (checked ? " checked" : "") + ">" + label + "</label>\n";
 }
 
-static String textColors() {
-  String html;
-  for (int i = 0; i < TEXT_COLOR_COUNT; i++) {
-    const TextColor &c = TEXT_COLORS[i];
-    String swatch = i == TEXT_RAINBOW ? "linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta)"
-                                      : "rgb(" + String(c.r) + "," + String(c.g) + "," + String(c.b) + ")";
-    html += radio("c", i, i == text.color,
-                  "<span style=\"background:" + swatch + ";border:1px solid gray\">&nbsp;&nbsp;&nbsp;</span>&nbsp;" + c.name);
-  }
-  return html;
+// Text color i (one piece of the page)
+static bool textColorPiece(int i, String &html) {
+  if (i >= TEXT_COLOR_COUNT) return false;
+  const TextColor &c = TEXT_COLORS[i];
+  String swatch = i == TEXT_RAINBOW ? "linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta)"
+                                    : "rgb(" + String(c.r) + "," + String(c.g) + "," + String(c.b) + ")";
+  std::lock_guard<std::mutex> lock(textLock);
+  html = radio("c", i, i == text.color,
+               "<span style=\"background:" + swatch + ";border:1px solid gray\">&nbsp;&nbsp;&nbsp;</span>&nbsp;" + c.name);
+  return true;
 }
 
 static String textSpeeds() {
@@ -114,7 +113,9 @@ static String reminderForm(int i) {
   Reminder r = adding ? Reminder{"", 8, 0, 0, REMINDER_DEFAULT_COLOR} : reminders.items[i];
   char at[8];
   snprintf(at, sizeof(at), "%02d:%02d", r.hour, r.minute);
-  String html = "<form action=\"/reminder\"><input type=\"hidden\" name=\"i\" value=\"" + String(i) + "\">\n" +
+  String html;
+  html.reserve(1200);   // one piece of memory for the whole form
+  html += "<form action=\"/reminder\"><input type=\"hidden\" name=\"i\" value=\"" + String(i) + "\">\n" +
                 "<input name=\"t\" maxlength=\"" + String(REMINDER_TEXT_CHARS) + "\" required placeholder=\"Take pills\" value=\"" +
                 escaped(r.text) + "\"> <input name=\"at\" required size=\"5\" maxlength=\"5\" placeholder=\"HH:MM\" "
                 "pattern=\"([01]?[0-9]|2[0-3]):[0-5][0-9]\" title=\"24-hour time, like 08:30 or 21:05\" value=\"" + at + "\"><br>\n";
@@ -143,15 +144,25 @@ static String reminderAlert(const ReminderAlert &a) {
   return html + "</form>\n";
 }
 
-static String reminderForms() {
+// The reminders part of the page, one piece at a time: each alert, then Dismiss all, then each reminder's form
+// and an empty one to add a reminder
+static bool reminderPiece(int i, String &html) {
   std::lock_guard<std::mutex> lock(reminderLock);
-  String html;
-  for (int i = 0; i < alertCount; i++) html += reminderAlert(alerts[i]);
-  if (alertCount > 1) html += "<form action=\"/reminder\"><button name=\"do\" value=\"dismiss-all\">Dismiss all</button></form>\n";
-  if (alertCount > 0) html += "<br>\n";
-  for (int i = 0; i < reminders.count; i++) html += reminderForm(i);
-  if (reminders.count < REMINDER_MAX) html += reminderForm(reminders.count);
-  return html;
+  if (i < alertCount) {
+    html = reminderAlert(alerts[i]);
+    return true;
+  }
+  i -= alertCount;
+  if (i == 0) {
+    if (alertCount > 1) html = "<form action=\"/reminder\"><button name=\"do\" value=\"dismiss-all\">Dismiss all</button></form>\n";
+    if (alertCount > 0) html += "<br>\n";
+    return true;
+  }
+  i -= 1;
+  int forms = reminders.count < REMINDER_MAX ? reminders.count + 1 : reminders.count;
+  if (i >= forms) return false;
+  html = reminderForm(i);
+  return true;
 }
 
 // i = count adds one. No day ticked: it rings once.
@@ -208,21 +219,25 @@ static int takeImageAction(const WebImageAction &todo) {
   return 200;
 }
 
-static String imageList(WebMedia kind) {
+// The image (or GIF) list, one piece at a time: each image's line, then the storage left
+static bool imagePiece(WebMedia kind, int i, String &html) {
   std::lock_guard<std::mutex> lock(imageLock);
   const MediaList &m = media[kind];
-  String html;
-  for (const String &name : m.names) {
+  int count = m.names.size();
+  if (i < count) {
+    const String &name = m.names[i];
     String n = escaped(name);
-    html += "<button name=\"show\" value=\"" + n + "\">" + n + "</button> <button name=\"del\" value=\"" + n + "\">Delete</button>";
+    html = "<button name=\"show\" value=\"" + n + "\">" + n + "</button> <button name=\"del\" value=\"" + n + "\">Delete</button>";
     if (stores[kind]) html += " " + String((stores[kind]->size(name) + 1023) / 1024) + " KB";
     if (name == m.shown) html += " &lt; on now";
     html += "<br>\n";
+    return true;
   }
-  if (m.names.size() >= ImageStore::MAX_IMAGES) html += "<small>Delete one to add another.</small><br>\n";
+  if (i > count) return false;
+  if (count >= (int)ImageStore::MAX_IMAGES) html = "<small>Delete one to add another.</small><br>\n";
   html += "<small>" + String((LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024) +
           " KB of storage left (images and GIFs share it)</small><br>\n";
-  return html;
+  return true;
 }
 
 static String imageFull(WebMedia kind) {
@@ -311,23 +326,75 @@ static void serveSlideshow(const char *path, WebMedia kind) {
   });
 }
 
-static String fillPage(const String &name) {
-  if (name == "MODES") return buttons(features);
-  if (name == "THEMES") return buttons(themes);
-  if (name == "ZONES") return buttons(zones);
-  if (name == "REMINDERS") return reminderForms();
-  if (name == "IMAGES") return imageList(WEB_IMAGE);
-  if (name == "IMAGEFULL") return imageFull(WEB_IMAGE);
-  if (name == "GIFS") return imageList(WEB_GIF);
-  if (name == "GIFFULL") return imageFull(WEB_GIF);
-  if (name.startsWith("SLIDE")) return slideshowField(WEB_IMAGE, name);
-  if (name.startsWith("GSLIDE")) return slideshowField(WEB_GIF, name.substring(1));
-  std::lock_guard<std::mutex> lock(textLock);
-  if (name == "TEXT") return escaped(text.text);
-  if (name == "TEXTCOLORS") return textColors();
-  if (name == "TEXTSPEEDS") return textSpeeds();
-  if (name == "TEXTSCROLL") return text.scroll ? " checked" : "";
-  return String();
+// Piece i of the page's %NAME% part. false = that part is done.
+// The long lists come one line at a time; the short parts are one piece.
+static bool pagePiece(const String &name, int i, String &html) {
+  if (name == "REMINDERS") return reminderPiece(i, html);
+  if (name == "MODES") return buttonPiece(features, i, html);
+  if (name == "THEMES") return buttonPiece(themes, i, html);
+  if (name == "ZONES") return buttonPiece(zones, i, html);
+  if (name == "IMAGES") return imagePiece(WEB_IMAGE, i, html);
+  if (name == "GIFS") return imagePiece(WEB_GIF, i, html);
+  if (name == "TEXTCOLORS") return textColorPiece(i, html);
+  if (i > 0) return false;
+  if (name == "IMAGEFULL") html = imageFull(WEB_IMAGE);
+  else if (name == "GIFFULL") html = imageFull(WEB_GIF);
+  else if (name.startsWith("SLIDE")) html = slideshowField(WEB_IMAGE, name);
+  else if (name.startsWith("GSLIDE")) html = slideshowField(WEB_GIF, name.substring(1));
+  else {
+    std::lock_guard<std::mutex> lock(textLock);
+    if (name == "TEXT") html = escaped(text.text);
+    else if (name == "TEXTSPEEDS") html = textSpeeds();
+    else if (name == "TEXTSCROLL") html = text.scroll ? " checked" : "";
+  }
+  return true;
+}
+
+// The page goes out in pieces, as fast as the connection takes them, so it never needs much memory:
+// its own text comes straight from flash, and the %NAME% parts are made one small piece at a time.
+// (Made in one go, the reminders part alone could be 12 KB, held twice while it was sent. When a
+// feature was using most of the memory, there wasn't that much free, and the board crashed.)
+struct PageWriter {
+  size_t at = 0;     // how far into WEB_PAGE
+  String part;       // the %NAME% part being filled; "" while copying the page's own text
+  int piece = 0;     // its next piece
+  String text;       // the current piece
+  size_t sent = 0;   // how much of it is sent
+};
+
+static size_t writePage(PageWriter &w, uint8_t *buffer, size_t room) {
+  static const size_t pageLength = strlen(WEB_PAGE);
+  size_t n = 0;
+  while (n < room) {
+    if (w.sent < w.text.length()) {   // the rest of the current piece
+      size_t take = std::min(room - n, w.text.length() - w.sent);
+      memcpy(buffer + n, w.text.c_str() + w.sent, take);
+      n += take;
+      w.sent += take;
+      continue;
+    }
+    w.text = String();
+    w.sent = 0;
+    if (w.part.length()) {   // the next piece of a %NAME% part
+      if (!pagePiece(w.part, w.piece++, w.text)) w.part = String();
+      continue;
+    }
+    if (w.at >= pageLength) break;   // the whole page is sent
+    const char *start = WEB_PAGE + w.at;
+    const char *end = *start == '%' ? strchr(start + 1, '%') : nullptr;
+    if (end) {   // a %NAME% marker
+      w.part.concat(start + 1, end - start - 1);
+      w.piece = 0;
+      w.at = end + 1 - WEB_PAGE;
+      continue;
+    }
+    const char *next = strchr(start + 1, '%');
+    size_t take = std::min(room - n, next ? (size_t)(next - start) : pageLength - w.at);
+    memcpy(buffer + n, start, take);
+    n += take;
+    w.at += take;
+  }
+  return n;   // 0 = done
 }
 
 static void takeIndex(AsyncWebServerRequest *request, int count, std::atomic<int> &pending) {
@@ -344,7 +411,10 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
   themes = {themeLabels, themeCount, currentTheme, &pendingTheme};
 
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
-    request->send(200, "text/html", WEB_PAGE, fillPage);
+    auto writer = std::make_shared<PageWriter>();
+    request->send(request->beginChunkedResponse("text/html", [writer](uint8_t *buffer, size_t room, size_t) {
+      return writePage(*writer, buffer, room);
+    }));
   });
 
   server.on("/feature", HTTP_GET, [](AsyncWebServerRequest *request) {
