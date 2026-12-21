@@ -435,7 +435,9 @@ async function upload(body) {
     if (!s.saving) break;
     await wait(100);
   }
-  location.reload();
+  editor.hidden = true;
+  pick.value = gpick.value = '';
+  refresh(await (await fetch('/')).text());
 }
 
 send.onclick = () => {
@@ -459,6 +461,31 @@ send.onclick = () => {
   }
   upload(body).catch(e => state.textContent = 'Upload failed: ' + e.message);
 };
+
+// Buttons send their form in the background and then refresh the forms, so the page doesn't
+// reload and jump back to the top
+document.addEventListener('submit', async e => {
+  const form = e.target;
+  e.preventDefault();
+  const data = new FormData(form);
+  if (e.submitter && e.submitter.name) data.append(e.submitter.name, e.submitter.value);
+  try {
+    const r = await fetch(form.action + '?' + new URLSearchParams(data));
+    refresh(await r.text());
+  } catch (err) {
+    board.textContent = "Can't reach the board. Check that it's on and on the same WiFi as this device.";
+  }
+});
+
+// Puts the forms of a fresh copy of the page in place of the old ones
+function refresh(html) {
+  const fresh = new DOMParser().parseFromString(html, 'text/html');
+  const now = document.querySelectorAll('form'), next = fresh.querySelectorAll('form');
+  if (now.length != next.length) return location.reload();
+  now.forEach((f, i) => f.replaceWith(next[i]));
+  for (const id of ['pick', 'gpick']) document.getElementById(id).disabled = fresh.getElementById(id).disabled;
+  showBoard();
+}
 </script>
 
 <h2>Text</h2>

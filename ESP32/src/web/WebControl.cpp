@@ -18,6 +18,7 @@ struct ButtonList {
   const char *const *labels = nullptr;
   int count = 0;
   const int *current = nullptr;
+  const std::atomic<int> *pending = nullptr;   // pressed on the page, not taken by loop() yet: -1 if none
 };
 static ButtonList features, themes, zones;
 
@@ -58,10 +59,12 @@ static const size_t UPLOAD_PIECE = 16384;
 static const char *const DAY_LETTERS[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
 
 static String buttons(const ButtonList &list) {
+  // A press loop() hasn't taken yet already counts, so the page shows it right away
+  int on = list.pending && *list.pending >= 0 ? (int)*list.pending : list.current ? *list.current : -1;
   String html;
   for (int i = 0; i < list.count; i++) {
     html += "<button name=\"i\" value=\"" + String(i) + "\">" + list.labels[i] + "</button>";
-    if (list.current && *list.current == i) html += " &lt; on now";
+    if (i == on) html += " &lt; on now";
     html += "<br>\n";
   }
   return html;
@@ -337,8 +340,8 @@ static void takeIndex(AsyncWebServerRequest *request, int count, std::atomic<int
 
 void webBegin(const char *const *featureLabels, int featureCount, const int *currentFeature,
               const char *const *themeLabels, int themeCount, const int *currentTheme) {
-  features = {featureLabels, featureCount, currentFeature};
-  themes = {themeLabels, themeCount, currentTheme};
+  features = {featureLabels, featureCount, currentFeature, &pendingFeature};
+  themes = {themeLabels, themeCount, currentTheme, &pendingTheme};
 
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(200, "text/html", WEB_PAGE, fillPage);
@@ -442,7 +445,7 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
 }
 
 void webAddTimeZones(const char *const *labels, int count, const int *current) {
-  zones = {labels, count, current};
+  zones = {labels, count, current, &pendingZone};
 }
 
 void webUpdate() {
