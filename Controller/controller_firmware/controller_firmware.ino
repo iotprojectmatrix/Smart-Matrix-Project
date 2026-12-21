@@ -17,7 +17,8 @@
   the LED brightness it was uploaded with (L10 = LED_BRIGHTNESS 10).
   LEDs: the first one blinks blue while no display answers.
   Channel: until a display answers, the controller tries WiFi channels 1 to 13 in turn, so it finds the
-  display on whatever channel the display's WiFi network uses.
+  display on whatever channel the display's WiFi network uses. After losing the display (it restarted or was
+  unplugged), every other try is the channel it was last on, so it reconnects within about half a second.
 */
 
 #include <WiFi.h>
@@ -58,6 +59,8 @@ uint8_t myMac[6];
 uint8_t displayMac[6];
 bool displayKnown = false;
 int channel = CONTROLLER_CHANNEL;   // the WiFi channel the radio is on
+int lastGoodChannel = 0;            // where the display answered last (0 = not found yet)
+int nextChannel = CONTROLLER_CHANNEL;   // the next one to try in the round of 1 to 13
 
 // Latest command, written by the WiFi task
 portMUX_TYPE cmdLock = portMUX_INITIALIZER_UNLOCKED;
@@ -269,10 +272,18 @@ void loop() {
   bool linked = haveCmd && (int32_t)(now - cmdTime) < LINK_TIMEOUT_MS;
   if (!linked) lastVibrateId = lastRestartId = -1;   // learn the values again from the next display
 
+  if (linked) lastGoodChannel = channel;
   static uint32_t lastHop = 0;
-  if (!linked && now - lastHop >= SEARCH_MS) {   // no display: try the next channel
+  if (!linked && now - lastHop >= SEARCH_MS) {   // no display: try another channel
     lastHop = now;
-    channel = channel % 13 + 1;
+    // Every other try is the channel the display was last on: after a restart it comes back there (its router's)
+    if (lastGoodChannel && channel != lastGoodChannel) {
+      channel = lastGoodChannel;
+    } else {
+      nextChannel = nextChannel % 13 + 1;
+      if (nextChannel == lastGoodChannel) nextChannel = nextChannel % 13 + 1;   // tried every other time anyway
+      channel = nextChannel;
+    }
     esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
   }
 
