@@ -47,6 +47,12 @@ void VisualizerFeature::drawFrame() {
   }
 }
 
+// The panel library's fillRect() draws a whole column up to the top when the height is 0 (its loop counts down
+// past 0), so empty rectangles are skipped here. A quiet bar in Mirror wave used to show as a tall line.
+void VisualizerFeature::fill(int x, int y, int w, int h, uint16_t color) {
+  if (w > 0 && h > 0) panel->fillRect(x, y, w, h, color);
+}
+
 // Each bar is drawn whole every frame, black above it, so no pixel is cleared and drawn again (no flicker)
 void VisualizerFeature::drawBars() {
   int bottom = panel->height() - 1;
@@ -55,12 +61,12 @@ void VisualizerFeature::drawBars() {
     int x = b * (VIS_BAR_W + 1);
     int h = max(1, (int)(shown[b] * VIS_BARS_MAX));   // at least 1: a flat line while it's quiet
     int g = min(h, yellowAt), y = min(h, redAt) - g, r = h - g - y;
-    panel->fillRect(x, bottom - g + 1, VIS_BAR_W, g, VIS_GREEN);
-    if (y > 0) panel->fillRect(x, bottom - g - y + 1, VIS_BAR_W, y, VIS_YELLOW);
-    if (r > 0) panel->fillRect(x, bottom - h + 1, VIS_BAR_W, r, VIS_RED);
-    panel->fillRect(x, 0, VIS_BAR_W, bottom - h + 1, 0);
+    fill(x, bottom - g + 1, VIS_BAR_W, g, VIS_GREEN);
+    if (y > 0) fill(x, bottom - g - y + 1, VIS_BAR_W, y, VIS_YELLOW);
+    if (r > 0) fill(x, bottom - h + 1, VIS_BAR_W, r, VIS_RED);
+    fill(x, 0, VIS_BAR_W, bottom - h + 1, 0);
     int p = (int)(peak[b] * VIS_BARS_MAX);
-    if (p > h) panel->fillRect(x, bottom - p, VIS_BAR_W, 1, VIS_PEAK);
+    if (p > h) fill(x, bottom - p, VIS_BAR_W, 1, VIS_PEAK);
   }
 }
 
@@ -71,10 +77,10 @@ void VisualizerFeature::drawMirror() {
     int h = (int)(shown[b] * VIS_MIRROR_MAX);
     float deg = b * VIS_HUE_STEP + huePhase;
     uint16_t top = hue(deg, 1), low = hue(deg, VIS_REFLECTION);
-    panel->fillRect(x, 0, VIS_BAR_W, VIS_MIRROR_MID - h, 0);
-    panel->fillRect(x, VIS_MIRROR_MID - h, VIS_BAR_W, h + 1, top);
-    panel->fillRect(x, VIS_MIRROR_MID + 1, VIS_BAR_W, h, low);
-    panel->fillRect(x, VIS_MIRROR_MID + 1 + h, VIS_BAR_W, panel->height() - VIS_MIRROR_MID - 1 - h, 0);
+    fill(x, 0, VIS_BAR_W, VIS_MIRROR_MID - h, 0);
+    fill(x, VIS_MIRROR_MID - h, VIS_BAR_W, h + 1, top);
+    fill(x, VIS_MIRROR_MID + 1, VIS_BAR_W, h, low);
+    fill(x, VIS_MIRROR_MID + 1 + h, VIS_BAR_W, panel->height() - VIS_MIRROR_MID - 1 - h, 0);
   }
 }
 

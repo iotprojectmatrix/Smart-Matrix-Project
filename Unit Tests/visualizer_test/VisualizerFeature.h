@@ -22,6 +22,7 @@ private:
   void drawFrame();
   void drawBars();
   void drawMirror();
+  void fill(int x, int y, int w, int h, uint16_t color);   // skips empty rectangles
   void printCentered(const char *text, int y, uint16_t color);
   uint16_t hue(float degrees, float brightness);
 
