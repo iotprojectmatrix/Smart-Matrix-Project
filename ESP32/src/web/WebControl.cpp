@@ -30,6 +30,7 @@ static std::atomic<int> pendingStopwatch(WEB_STOPWATCH_NONE);
 static std::atomic<int> pendingClock(WEB_CLOCK_NONE);
 static std::atomic<int> pendingTimer(WEB_TIMER_NONE);
 static std::atomic<int> pendingTimerSeconds(-1);
+static std::atomic<bool> pendingNewGame(false);
 
 // The text form: the server task writes it, loop() reads it, so the lock keeps them apart
 static std::mutex textLock;
@@ -523,6 +524,12 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
+  // /game?do=new
+  server.on("/game", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (request->hasParam("do") && request->getParam("do")->value() == "new") pendingNewGame = true;
+    request->redirect("/");
+  });
+
   // /text?t=Hello&c=0&s=1&scroll=1 (the text form). Empty text keeps the text there is.
   server.on("/text", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (request->hasParam("t")) {
@@ -668,6 +675,10 @@ WebImageAction webTakeImageAction() {
   WebImageAction todo = imageAction;
   imageAction = {};
   return todo;
+}
+
+bool webTakeNewGame() {
+  return pendingNewGame.exchange(false);
 }
 
 void webSetStores(ImageStore *images, ImageStore *gifs) {

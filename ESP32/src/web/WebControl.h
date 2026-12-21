@@ -61,3 +61,4 @@ void webSetImages(WebMedia kind, const std::vector<String> &names, const String 
 WebImageAction webTakeImageAction();
 void webSetSlideshow(WebMedia kind, const WebSlideshow &slideshow);
 bool webTakeSlideshow(WebMedia kind, WebSlideshow &slideshow);
+bool webTakeNewGame();   // true once for each New game press

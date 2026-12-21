@@ -546,6 +546,13 @@ Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 <button name="do" value="reset">Reset</button>
 </form>
 
+<h2>Game 99</h2>
+<form action="/game">
+<button name="do" value="new">New game</button>
+</form>
+<p><small>The game is saved when you leave it and continues where you left off.
+Play with the WiFi controller: joystick to walk, yellow key to jump, red key to pause.</small></p>
+
 <h2>Board</h2>
 <p id="board"><small>Checking...</small></p>
 <script>

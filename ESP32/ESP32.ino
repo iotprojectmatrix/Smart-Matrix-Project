@@ -27,6 +27,8 @@
 #include "src/features/reminder/ReminderFeature.h"
 #include "src/features/timer/TimerFeature.h"
 #include "src/features/stopwatch/StopwatchFeature.h"
+#include "src/features/game/GameFeature.h"
+#include "src/controller/ControllerLink.h"
 #include "src/web/WebControl.h"
 #include "src/BoardStatus.h"
 
@@ -64,10 +66,11 @@ TextFeature textFeature;
 ReminderFeature reminderFeature(&rtcClock);
 TimerFeature timerFeature;
 StopwatchFeature stopwatchFeature;
+GameFeature gameFeature;
 
 Feature *features[] = {&clockFeature, &imageFeature, &gifFeature, &textFeature,
-                       &timerFeature, &stopwatchFeature, &reminderFeature};
-const char *modeLabels[] = {"Clock", "Image", "GIF", "Text", "Timer", "Stopwatch"};
+                       &timerFeature, &stopwatchFeature, &gameFeature, &reminderFeature};
+const char *modeLabels[] = {"Clock", "Image", "GIF", "Text", "Timer", "Stopwatch", "Game 99"};
 const int FEATURE_COUNT = sizeof(features) / sizeof(features[0]);
 const int MODE_COUNT = sizeof(modeLabels) / sizeof(modeLabels[0]);
 const int START_FEATURE = 0;   // the clock
@@ -413,6 +416,10 @@ void checkWeb() {
   if (clockTodo == WEB_CLOCK_COMET) spaceTheme.sendComet();
 
   checkWebTimer();
+  if (webTakeNewGame()) {
+    gameFeature.newGame();
+    showFeature(&gameFeature);
+  }
   checkWebText();
   checkWebReminders();
   checkWebImage();
@@ -458,6 +465,7 @@ void setup() {
   webSetStores(&imageStore, &gifStore);
   loadImages();
   setupWiFi();
+  controllerBegin();   // the WiFi game controller
   ntpSync.begin(zoneRules[currentZone]);
   struct tm now;
   if (!rtcClock.begin()) Serial.println("RTC: not found (check its wiring)");
@@ -473,6 +481,7 @@ void loop() {
   checkBootButton();
   checkSerial();
   checkWiFi();
+  controllerUpdate();
   checkWeb();
   ntpSync.update();
   checkUploadTimeout();
