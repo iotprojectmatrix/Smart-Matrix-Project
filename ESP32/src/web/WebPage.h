@@ -532,6 +532,7 @@ Accents and &hearts; &#9786; &#9834; &deg; &rarr; work too.</small></p>
 <form action="/timer">
 <input type="number" name="h" min="0" max="9" placeholder="hours" style="width:5em">
 <input type="number" name="min" min="0" max="599" placeholder="minutes" style="width:6em">
+<input type="number" name="s" min="0" max="59" placeholder="seconds" style="width:6em">
 <button>Set</button>
 </form>
 <form action="/timer">

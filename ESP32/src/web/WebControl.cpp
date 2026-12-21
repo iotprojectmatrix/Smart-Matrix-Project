@@ -503,14 +503,16 @@ void webBegin(const char *const *featureLabels, int featureCount, const int *cur
     request->redirect("/");
   });
 
-  // /timer?do=toggle|reset   /timer?sec=N (presets)   /timer?h=H&min=M (the boxes)
+  // /timer?do=toggle|reset   /timer?sec=N (presets)   /timer?h=H&min=M&s=S (the boxes: an empty one counts as 0)
   server.on("/timer", HTTP_GET, [](AsyncWebServerRequest *request) {
     int seconds = -1;
     if (request->hasParam("sec")) seconds = request->getParam("sec")->value().toInt();
-    else if (request->hasParam("min")) {
+    else if (request->hasParam("min") || request->hasParam("s")) {
       long hours = request->hasParam("h") ? request->getParam("h")->value().toInt() : 0;
-      long minutes = request->getParam("min")->value().toInt();
-      if (hours >= 0 && hours <= 9 && minutes >= 0 && minutes <= 599) seconds = (hours * 60 + minutes) * 60;
+      long minutes = request->hasParam("min") ? request->getParam("min")->value().toInt() : 0;
+      long secs = request->hasParam("s") ? request->getParam("s")->value().toInt() : 0;
+      if (hours >= 0 && hours <= 9 && minutes >= 0 && minutes <= 599 && secs >= 0 && secs <= 59)
+        seconds = (hours * 60 + minutes) * 60 + secs;
     }
     if (seconds > 0) pendingTimerSeconds = seconds;   // 0 or junk: ignored
     if (request->hasParam("do")) {
