@@ -13,8 +13,11 @@
   Pins: from its Test_07_WebDashboard example (the code this board came with). Its README and Pins.h
   list older pins (KEY2 on IO8, LEDs on IO1), which don't match this board.
 
-  Screen: live values, LINK OK once the display answers, and the controller's ID.
+  Screen: live values, LINK OK once the display answers, the WiFi channel, the controller's ID and
+  the LED brightness it was uploaded with (L10 = LED_BRIGHTNESS 10).
   LEDs: the first one blinks blue while no display answers.
+  Channel: until a display answers, the controller tries WiFi channels 1 to 13 in turn, so it finds the
+  display on whatever channel the display's WiFi network uses.
 */
 
 #include <WiFi.h>
@@ -42,9 +45,10 @@
 #define TILT_SWAP_XY     false   // true if tilting left / right shows up as ↑ / ↓
 #define INVERT_TILT_X    false   // true if tilting left and right come out swapped
 #define INVERT_TILT_Y    false   // true if tilting away and towards you come out swapped
-#define LED_BRIGHTNESS   40      // 0-255
+#define LED_BRIGHTNESS   1      // 0-255
 #define SEND_MS          20      // 50 messages a second
 #define LINK_TIMEOUT_MS  1000    // no command for this long = no display
+#define SEARCH_MS        250     // while no display answers: try the next WiFi channel this often
 
 U8G2_SSD1306_72X40_ER_F_HW_I2C screen(U8G2_R0, U8X8_PIN_NONE, SCL_PIN, SDA_PIN);
 Adafruit_NeoPixel leds(CONTROLLER_LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
@@ -53,6 +57,7 @@ const uint8_t BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 uint8_t myMac[6];
 uint8_t displayMac[6];
 bool displayKnown = false;
+int channel = CONTROLLER_CHANNEL;   // the WiFi channel the radio is on
 
 // Latest command, written by the WiFi task
 portMUX_TYPE cmdLock = portMUX_INITIALIZER_UNLOCKED;
@@ -85,7 +90,7 @@ void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
 bool addPeer(const uint8_t *mac) {
   esp_now_peer_info_t peer = {};
   memcpy(peer.peer_addr, mac, 6);
-  peer.channel = CONTROLLER_CHANNEL;
+  peer.channel = 0;   // the channel the radio is on (it changes while searching)
   peer.ifidx = WIFI_IF_STA;
   peer.encrypt = false;
   return esp_now_add_peer(&peer) == ESP_OK;
@@ -157,7 +162,8 @@ void handleCommand() {
     if (displayKnown) esp_now_del_peer(displayMac);
     memcpy(displayMac, mac, 6);
     displayKnown = addPeer(displayMac);
-    Serial.printf("Display found: %02X:%02X:%02X:%02X:%02X:%02X\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    Serial.printf("Display found: %02X:%02X:%02X:%02X:%02X:%02X on channel %d\n",
+                  mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], channel);
   }
 
   if (lastVibrateId >= 0 && current.vibrateId != lastVibrateId) {
@@ -207,8 +213,9 @@ void drawScreen(bool linked) {
     if (state.imuOk) snprintf(line, sizeof(line), "T %+.1f %+.1f", state.tiltX / 16384.0f, state.tiltY / 16384.0f);
     else snprintf(line, sizeof(line), "NO MPU6050");
     screen.drawStr(0, 23, line);
-    screen.drawStr(0, 31, linked ? "LINK OK" : "SEARCHING...");
-    snprintf(line, sizeof(line), "ID %02X%02X%02X", myMac[3], myMac[4], myMac[5]);
+    snprintf(line, sizeof(line), linked ? "LINK OK CH%d" : "SEARCHING CH%d", channel);
+    screen.drawStr(0, 31, line);
+    snprintf(line, sizeof(line), "ID %02X%02X%02X L%d", myMac[3], myMac[4], myMac[5], LED_BRIGHTNESS);
     screen.drawStr(0, 39, line);
   }
   screen.sendBuffer();
@@ -250,7 +257,7 @@ void setup() {
 
   state.magic = CONTROLLER_MAGIC;
   state.bootId = esp_random();
-  Serial.printf("Controller %02X:%02X:%02X:%02X:%02X:%02X, channel %d, joystick centre %d / %d, MPU6050 %s\n",
+  Serial.printf("Controller %02X:%02X:%02X:%02X:%02X:%02X, searching from channel %d, joystick centre %d / %d, MPU6050 %s\n",
                 myMac[0], myMac[1], myMac[2], myMac[3], myMac[4], myMac[5], CONTROLLER_CHANNEL,
                 centerX, centerY, state.imuOk ? "found" : "NOT found");
 }
@@ -261,6 +268,13 @@ void loop() {
 
   bool linked = haveCmd && (int32_t)(now - cmdTime) < LINK_TIMEOUT_MS;
   if (!linked) lastVibrateId = lastRestartId = -1;   // learn the values again from the next display
+
+  static uint32_t lastHop = 0;
+  if (!linked && now - lastHop >= SEARCH_MS) {   // no display: try the next channel
+    lastHop = now;
+    channel = channel % 13 + 1;
+    esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
+  }
 
   static uint32_t lastSend = 0;
   if (now - lastSend >= SEND_MS) {
